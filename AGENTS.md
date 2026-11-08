@@ -11,7 +11,7 @@ Este proyecto está construyendo una Aplicación de Gestión de Proyectos. Carac
 
 ## Limitaciones
 
-Para el MVP, solo habrá un inicio de sesión de usuario (codificado como 'user' y 'password'), pero la base de datos admitirá múltiples usuarios en el futuro.
+Para el MVP, solo habrá un inicio de sesión de usuario (codificado como 'usuario' y 'contraseña'), pero la base de datos admitirá múltiples usuarios en el futuro.
 
 Para el MVP, solo habrá 1 tablero Kanban por usuario que inicie sesión.
 

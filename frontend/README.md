@@ -1,4 +1,4 @@
-# Kanban Studio
+# Tablero Kanban
 
 ## Ejecutar
 

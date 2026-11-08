@@ -1,37 +1,136 @@
-# Pasos generales del proyecto
+# Plan de implementación
 
-Parte 1: Planificación
+## Alcance y decisiones acordadas
 
-Enriquece este documento para planificar cada una de estas partes en detalle, con subpasos enumerados en una lista de verificación que el agente deberá marcar, e incluyendo pruebas y criterios de éxito para cada uno. Crea también un archivo AGENTS.md dentro del directorio frontend que describa el código existente. Asegúrate de que el usuario revise y apruebe el plan.
+- Aplicación local de gestión de proyectos con un tablero Kanban por usuario.
+- Credenciales de demostración acordadas: `usuario` / `contraseña`. La autenticación es solo para el MVP local, no para producción.
+- Frontend Next.js exportado como archivos estáticos; FastAPI sirve esos archivos en `/` y expone la API bajo `/api`.
+- Un contenedor Docker, con SQLite persistida fuera del ciclo de vida del contenedor mediante un volumen local.
+- OpenRouter con el modelo `openai/gpt-oss-120b:free`. La clave se lee desde `.env` en ejecución y no se incluye en la imagen ni en el repositorio.
+- Mantener las cinco columnas iniciales; el usuario puede cambiar sus nombres, pero no añadir ni eliminar columnas en este MVP.
+- Las pruebas de IA deben ser repetibles sin red ni credenciales mediante respuestas simuladas. Las pruebas reales contra OpenRouter serán una comprobación manual opcional.
 
-Parte 2: Estructura
+## Orden de trabajo y aprobaciones
 
-Configura la infraestructura de Docker, el backend en backend/ con FastAPI y escribe los scripts de inicio y parada en el directorio scripts/. Esto debería servir un ejemplo de HTML estático para confirmar que un ejemplo de "hola mundo" funciona correctamente en local y también realizar una llamada a la API.
+Se seguirá el orden de las partes 1–10. La Parte 1 termina con este plan y el documento de contexto del frontend; no se iniciará la Parte 2 hasta que el usuario revise y apruebe este plan. La propuesta de esquema de la Parte 5 también requiere aprobación antes de implementar ese esquema en el backend.
 
-Parte 3: Integración del frontend
+El trabajo de cada parte se considera terminado solo al satisfacer sus criterios de éxito. Si la inspección durante la implementación revela una incompatibilidad técnica con el enfoque propuesto, se documentará la causa y se solicitará aprobación antes de cambiar una decisión de alcance o comportamiento.
 
-Actualiza el código para que el frontend se compile y sirva de forma estática, de modo que la aplicación muestre el tablero Kanban de demostración en /. Realice pruebas unitarias y de integración exhaustivas.
+## Parte 1: Planificación y contexto del frontend
 
-Parte 4: Añadir una experiencia de inicio de sesión simulada
+- [x] Desglosar cada parte en tareas verificables, pruebas y criterios de éxito.
+- [x] Documentar el estado y la organización actuales del frontend en `frontend/AGENTS.md`.
+- [x] Resolver la discrepancia de credenciales: prevalecen `usuario` / `contraseña`, confirmadas por el usuario.
+- [ ] Obtener la revisión y aprobación del usuario antes de comenzar la Parte 2.
 
-Actualiza la aplicación para que, al acceder a / por primera vez, se requiera iniciar sesión con credenciales ficticias ("usuario", "contraseña") para ver el tablero Kanban y poder cerrar sesión. Realiza pruebas exhaustivas.
+**Pruebas:** revisión del plan y comprobación de que el documento de contexto describe el código existente sin atribuirle persistencia o autenticación que aún no tiene.
 
-Parte 5: Modelado de la base de datos
+**Criterio de éxito:** el usuario aprueba el alcance, el orden, las decisiones técnicas y los criterios de aceptación de este plan.
 
-Propón un esquema de base de datos para el tablero Kanban y guárdalo en formato JSON. Documenta el enfoque de la base de datos en la carpeta docs/ y obtén la aprobación del usuario.
+## Parte 2: Contenedor, backend mínimo y scripts
 
-Parte 6: Backend
+- [x] Inspeccionar requisitos del entorno local y elegir una configuración Docker sencilla que produzca una sola imagen/servicio.
+- [x] Crear el backend FastAPI gestionado con `uv`, con una ruta de comprobación de salud bajo `/api`.
+- [x] Crear una página HTML estática mínima de comprobación y verificar que FastAPI la sirve en `/`, sin interceptar las rutas `/api`.
+- [x] Añadir scripts de inicio y parada para macOS/Linux y Windows, usando Docker y evitando duplicar la configuración entre plataformas.
+- [x] Documentar únicamente los pasos mínimos para iniciar, comprobar y detener el servicio, incluyendo los prerrequisitos.
 
-Añade rutas API para que el backend pueda leer y modificar el tablero Kanban de un usuario determinado; realiza pruebas exhaustivas con pruebas unitarias del backend. Si la base de datos no existe, se debe crear.
+**Pruebas:** construir la imagen; iniciar el contenedor; comprobar la página en `/` y la respuesta de salud en `/api`; detenerlo con cada script en la plataforma disponible. Para plataformas no disponibles localmente, comprobar sintaxis y comandos de forma estática.
 
-Parte 7: Frontend + Backend
+**Criterios de éxito:** una sola ejecución de inicio deja la página y la API accesibles localmente; la parada termina el servicio; los errores de configuración o de inicio no se presentan como éxitos.
 
-Haz que el frontend utilice la API del backend para que la aplicación funcione como un tablero Kanban persistente. Realiza pruebas exhaustivas.
+## Parte 3: Exportación estática e integración del frontend
 
-Parte 8: Conectividad con IA
+- [x] Configurar Next.js para generar los archivos estáticos compatibles con el modo de servicio de FastAPI.
+- [x] Integrar la compilación del frontend en la imagen, respetando la separación entre archivos estáticos y API.
+- [x] Sustituir la página HTML de comprobación por la aplicación Kanban existente en `/`.
+- [x] Comprobar rutas, recursos estáticos, estilos, fuentes y comportamiento de cliente con el servidor empaquetado, no solo con `next dev`.
+- [x] Mantener la apariencia y las interacciones actuales del tablero durante el cambio de forma de despliegue.
 
-Permite que el backend realice una llamada a la IA mediante OpenRouter. Prueba la conectividad con una prueba simple de "2+2" y asegúrate de que la llamada a la IA funcione correctamente.
+**Pruebas:** `npm run lint`, `npm run test:unit`, `npm run build` en el frontend y pruebas de navegador contra el contenedor que cubran carga del tablero y recursos estáticos.
 
-Parte 9: Ahora, amplía la llamada al backend para que siempre llame a la IA con el JSON del tablero Kanban, además de la pregunta del usuario (y el historial de la conversación). La IA debe responder con Salidas Estructuradas que incluyan la respuesta al usuario y, opcionalmente, una actualización del Kanban. Realiza pruebas exhaustivas.
+**Criterios de éxito:** la raíz `/` muestra el Kanban de demostración servido por FastAPI; los archivos estáticos cargan sin errores y `/api` sigue accesible.
 
-Parte 10: Ahora, añade un atractivo widget lateral a la interfaz de usuario que admita el chat completo con la IA y permita que el LLM (según lo determine) actualice el Kanban en función de sus Salidas Estructuradas. Si la IA actualiza el Kanban, la interfaz de usuario se actualizará automáticamente.
+## Parte 4: Experiencia de inicio y cierre de sesión
+
+- [x] Añadir una pantalla de inicio de sesión que solicite las credenciales acordadas (`usuario` / `contraseña`).
+- [x] Impedir que el tablero sea visible antes de iniciar sesión y permitir cerrar sesión desde la aplicación.
+- [x] Mantener explícito el carácter simulado/local de esta etapa; no presentar una comprobación hecha únicamente en el navegador como autenticación segura.
+- [x] Cubrir estados de credenciales válidas e inválidas, acceso, cierre de sesión y navegación/recarga.
+
+**Pruebas:** pruebas unitarias de la interfaz y pruebas Playwright de acceso correcto, rechazo, protección del tablero y cierre de sesión.
+
+**Criterios de éxito:** el flujo visible funciona de extremo a extremo y la interfaz no muestra el tablero hasta iniciar sesión; las credenciales incorrectas muestran un error comprensible. Esta simulación local no es un límite de seguridad; la sesión autoritativa del backend se comprobará en la Parte 7.
+
+## Parte 5: Propuesta y aprobación del esquema de datos
+
+- [ ] Definir y guardar una propuesta JSON validable para usuarios, tablero, columnas, tarjetas y orden de las tarjetas.
+- [ ] Definir claves, relaciones, restricciones, identificadores y valores iniciales, manteniendo soporte para varios usuarios y un tablero por usuario.
+- [ ] Documentar en `docs/` el esquema, cómo se representa el orden y cómo se crea/inicializa la base de datos.
+- [ ] Aclarar cómo se conserva la identidad del único usuario de demostración sin limitar el modelo a un único usuario futuro.
+- [ ] Presentar la propuesta al usuario y esperar su aprobación antes de implementar la persistencia.
+
+**Pruebas:** validar que el JSON se puede analizar; revisar que las referencias entre usuario, tablero, columnas y tarjetas sean coherentes y que el modelo permita más usuarios sin cambiar su estructura básica.
+
+**Criterios de éxito:** los documentos describen un esquema sin ambigüedades para crear, leer y actualizar un tablero; el usuario aprueba la propuesta antes de continuar con su implementación.
+
+## Parte 6: API de tablero y persistencia SQLite
+
+- [ ] Implementar el esquema aprobado con SQLite y crear automáticamente la base de datos y los datos iniciales cuando no existan.
+- [ ] Añadir operaciones de backend para iniciar/cerrar sesión y obtener/modificar el tablero del usuario autenticado.
+- [ ] Validar en el servidor las operaciones de columnas y tarjetas, conservando las cinco columnas fijas y evitando referencias inconsistentes.
+- [ ] Persistir títulos de columnas, contenido de tarjetas y orden/movimientos de forma atómica.
+- [ ] Mantener la base de datos en una ruta montada como volumen Docker y excluirla del control de versiones.
+- [ ] Manejar errores de validación, sesión y base de datos con respuestas HTTP explícitas.
+
+**Pruebas:** pruebas `pytest` para inicialización en base nueva, autenticación, permisos, lectura, creación/edición/eliminación/movimiento de tarjetas, renombrado, validación y persistencia tras reiniciar la aplicación. Usar bases temporales en pruebas.
+
+**Criterios de éxito:** la API solo devuelve o modifica el tablero de la sesión autenticada; una base nueva se inicializa automáticamente y los cambios sobreviven al reinicio del contenedor.
+
+## Parte 7: Frontend conectado al backend
+
+- [ ] Sustituir el estado local de demostración por datos obtenidos y modificados mediante la API.
+- [ ] Conectar el inicio y cierre de sesión con el backend, usando una sesión que no exponga el secreto de autenticación al JavaScript del navegador.
+- [ ] Conectar renombrado, altas, ediciones, eliminaciones y movimientos con la persistencia del servidor.
+- [ ] Mostrar estados de carga y errores de API sin perder silenciosamente cambios ni mostrar datos inventados como guardados.
+- [ ] Confirmar que cerrar sesión impide recuperar el tablero y que iniciar sesión de nuevo carga el estado persistido.
+
+**Pruebas:** pruebas unitarias de cliente con API simulada; Playwright para inicio de sesión, operaciones del tablero, recarga, persistencia y cierre de sesión contra la aplicación empaquetada. Ejecutar también las suites backend y frontend.
+
+**Criterios de éxito:** todas las interacciones del tablero se reflejan en SQLite y reaparecen tras recargar; la experiencia de login usa la sesión del backend y el frontend informa claramente de fallos.
+
+## Parte 8: Conectividad básica con OpenRouter
+
+- [ ] Implementar un cliente de backend para OpenRouter que lea `OPENROUTER_API_KEY` del entorno y use `openai/gpt-oss-120b:free`.
+- [ ] No registrar ni devolver la clave; configurar `.env` local y `.gitignore` sin guardar secretos en la imagen o en Git.
+- [ ] Añadir una comprobación mínima de IA con una pregunta de aritmética (2+2) para verificar petición y respuesta.
+- [ ] Definir manejo explícito de errores de configuración, red, proveedor y respuestas no válidas.
+
+**Pruebas:** pruebas unitarias con el cliente HTTP simulado para éxito y errores. La llamada real de comprobación a OpenRouter será manual/opcional, solo si hay una clave configurada; no se imprimirá su valor.
+
+**Criterios de éxito:** las pruebas no necesitan acceso externo; cuando se habilita la comprobación real, la aplicación recibe una respuesta válida del modelo y comunica los errores de conectividad de forma explícita.
+
+## Parte 9: Chat con salida estructurada y cambios de tablero
+
+- [ ] Definir un contrato validable para entrada de chat (mensaje, historial necesario y tablero actual) y salida (respuesta y actualización opcional).
+- [ ] Enviar a la IA el tablero actual y el historial de conversación requerido, limitando el contexto a lo necesario para la solicitud.
+- [ ] Validar en backend la salida de la IA antes de aceptar cambios; rechazar operaciones mal formadas o referencias a elementos inexistentes.
+- [ ] Aplicar los cambios válidos mediante la misma lógica de persistencia/API usada por las operaciones directas del tablero.
+- [ ] No permitir que texto de la respuesta del modelo omita las validaciones del servidor ni ejecute acciones arbitrarias.
+
+**Pruebas:** pruebas backend simulando respuestas válidas, sin cambios, mal formadas y errores del proveedor; comprobar que solo las actualizaciones válidas se persisten y que las respuestas incluyen el mensaje y el estado actualizado según el contrato.
+
+**Criterios de éxito:** cada solicitud usa el tablero actual y el contexto de conversación; la respuesta se valida antes de cambiar SQLite; las pruebas cubren cambios de una o varias tarjetas sin depender de OpenRouter real.
+
+## Parte 10: Widget de chat y aceptación integral
+
+- [ ] Añadir un panel lateral de chat coherente con la interfaz y accesible por teclado.
+- [ ] Permitir enviar mensajes, ver el historial de la sesión, el estado de espera y errores recuperables.
+- [ ] Mostrar la respuesta del asistente y actualizar el tablero automáticamente cuando la API devuelva cambios validados.
+- [ ] Mantener visibles los cambios del tablero y el chat después de respuestas satisfactorias; no duplicar ni descartar cambios al refrescar el estado.
+- [ ] Ejecutar pruebas de extremo a extremo del flujo login → tablero → chat → actualización del tablero, además de las suites unitarias y de compilación.
+- [ ] Verificar el inicio/parada mediante los scripts y una última prueba de persistencia reiniciando el contenedor.
+
+**Pruebas:** pruebas unitarias de componentes y del contrato cliente/API; Playwright con API/LLM simulados para chat, actualización y errores; revisión manual local opcional con OpenRouter real.
+
+**Criterios de éxito:** una solicitud de chat puede producir una respuesta sin cambios o actualizar el tablero automáticamente; login, persistencia, servicio estático, API y scripts funcionan juntos; las pruebas automatizadas no requieren credenciales reales ni red externa.

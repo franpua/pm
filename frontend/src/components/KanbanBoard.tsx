@@ -13,11 +13,14 @@ import {
 } from "@dnd-kit/core";
 import { KanbanColumn } from "@/components/KanbanColumn";
 import { KanbanCardPreview } from "@/components/KanbanCardPreview";
+import { DemoLogin } from "@/components/DemoLogin";
+import { setDemoSession, useDemoSession } from "@/lib/demo-session";
 import { createId, initialData, moveCard, type BoardData } from "@/lib/kanban";
 
 export const KanbanBoard = () => {
   const [board, setBoard] = useState<BoardData>(() => initialData);
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
+  const isAuthenticated = useDemoSession();
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -60,7 +63,7 @@ export const KanbanBoard = () => {
       ...prev,
       cards: {
         ...prev.cards,
-        [id]: { id, title, details: details || "No details yet." },
+        [id]: { id, title, details: details || "Sin detalles todavía." },
       },
       columns: prev.columns.map((column) =>
         column.id === columnId
@@ -91,6 +94,19 @@ export const KanbanBoard = () => {
 
   const activeCard = activeCardId ? cardsById[activeCardId] : null;
 
+  const handleLogin = () => {
+    setDemoSession(true);
+  };
+
+  const handleLogout = () => {
+    setDemoSession(false);
+    setBoard(initialData);
+  };
+
+  if (!isAuthenticated) {
+    return <DemoLogin onLogin={handleLogin} />;
+  }
+
   return (
     <div className="relative overflow-hidden">
       <div className="pointer-events-none absolute left-0 top-0 h-[420px] w-[420px] -translate-x-1/3 -translate-y-1/3 rounded-full bg-[radial-gradient(circle,_rgba(32,157,215,0.25)_0%,_rgba(32,157,215,0.05)_55%,_transparent_70%)]" />
@@ -101,24 +117,36 @@ export const KanbanBoard = () => {
           <div className="flex flex-wrap items-start justify-between gap-6">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.35em] text-[var(--gray-text)]">
-                Single Board Kanban
+                Tablero de proyecto
               </p>
               <h1 className="mt-3 font-display text-4xl font-semibold text-[var(--navy-dark)]">
-                Kanban Studio
+                Tablero Kanban
               </h1>
               <p className="mt-3 max-w-xl text-sm leading-6 text-[var(--gray-text)]">
-                Keep momentum visible. Rename columns, drag cards between stages,
-                and capture quick notes without getting buried in settings.
+                Organiza el trabajo: cambia el nombre de las columnas, mueve
+                tarjetas entre etapas y añade notas cuando lo necesites.
               </p>
             </div>
             <div className="rounded-2xl border border-[var(--stroke)] bg-[var(--surface)] px-5 py-4">
               <p className="text-xs font-semibold uppercase tracking-[0.25em] text-[var(--gray-text)]">
-                Focus
+                Enfoque
               </p>
               <p className="mt-2 text-lg font-semibold text-[var(--primary-blue)]">
-                One board. Five columns. Zero clutter.
+                Un tablero. Cinco columnas. Todo bajo control.
               </p>
             </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-[var(--gray-text)]">
+              Sesión iniciada como <span className="font-semibold text-[var(--navy-dark)]">usuario</span>
+            </p>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="rounded-full border border-[var(--stroke)] px-4 py-2 text-sm font-semibold text-[var(--gray-text)] transition hover:border-[var(--primary-blue)] hover:text-[var(--navy-dark)]"
+            >
+              Cerrar sesión
+            </button>
           </div>
           <div className="flex flex-wrap items-center gap-4">
             {board.columns.map((column) => (
