@@ -4,6 +4,8 @@ services:
       context: .
     ports:
       - "127.0.0.1:8000:8000"
+    environment:
+      DATABASE_PATH: /app/data/kanban.sqlite3
     volumes:
       - ./data:/app/data
     healthcheck:

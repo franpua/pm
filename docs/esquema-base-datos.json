@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "database": "SQLite",
+  "tables": [
+    {
+      "name": "users",
+      "columns": [
+        { "name": "id", "type": "TEXT", "primary_key": true },
+        { "name": "username", "type": "TEXT", "not_null": true, "unique": true },
+        { "name": "password_hash", "type": "TEXT", "not_null": true }
+      ]
+    },
+    {
+      "name": "boards",
+      "columns": [
+        { "name": "id", "type": "TEXT", "primary_key": true },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "not_null": true,
+          "unique": true,
+          "references": { "table": "users", "column": "id", "on_delete": "CASCADE" }
+        }
+      ]
+    },
+    {
+      "name": "columns",
+      "columns": [
+        { "name": "id", "type": "TEXT", "primary_key": true },
+        {
+          "name": "board_id",
+          "type": "TEXT",
+          "not_null": true,
+          "references": { "table": "boards", "column": "id", "on_delete": "CASCADE" }
+        },
+        { "name": "title", "type": "TEXT", "not_null": true },
+        { "name": "position", "type": "INTEGER", "not_null": true, "check": "position >= 0" }
+      ],
+      "unique": [["board_id", "position"]]
+    },
+    {
+      "name": "cards",
+      "columns": [
+        { "name": "id", "type": "TEXT", "primary_key": true },
+        {
+          "name": "column_id",
+          "type": "TEXT",
+          "not_null": true,
+          "references": { "table": "columns", "column": "id", "on_delete": "CASCADE" }
+        },
+        { "name": "title", "type": "TEXT", "not_null": true },
+        { "name": "details", "type": "TEXT", "not_null": true, "default": "" },
+        { "name": "position", "type": "INTEGER", "not_null": true, "check": "position >= 0" }
+      ],
+      "unique": [["column_id", "position"]]
+    }
+  ],
+  "initial_data": {
+    "user": {
+      "id": "demo-user",
+      "username": "usuario",
+      "password_storage": "password_hash"
+    },
+    "board": {
+      "id": "board-demo",
+      "user_id": "demo-user",
+      "column_count": 5
+    },
+    "columns": [
+      { "id": "col-backlog", "title": "Pendiente", "position": 0 },
+      { "id": "col-discovery", "title": "Análisis", "position": 1 },
+      { "id": "col-progress", "title": "En curso", "position": 2 },
+      { "id": "col-review", "title": "Revisión", "position": 3 },
+      { "id": "col-done", "title": "Hecho", "position": 4 }
+    ],
+    "cards": [
+      {
+        "id": "card-1",
+        "column_id": "col-backlog",
+        "title": "Definir los objetivos de la hoja de ruta",
+        "details": "Proponer los objetivos trimestrales con indicadores de impacto.",
+        "position": 0
+      },
+      {
+        "id": "card-2",
+        "column_id": "col-backlog",
+        "title": "Recopilar opiniones de clientes",
+        "details": "Revisar las consultas de soporte, las notas de ventas y las bajas.",
+        "position": 1
+      },
+      {
+        "id": "card-3",
+        "column_id": "col-discovery",
+        "title": "Crear un prototipo de analítica",
+        "details": "Diseñar la vista inicial del panel y sus datos principales.",
+        "position": 0
+      },
+      {
+        "id": "card-4",
+        "column_id": "col-progress",
+        "title": "Unificar los nombres de estado",
+        "details": "Mantener etiquetas claras y coherentes en todo el tablero.",
+        "position": 0
+      },
+      {
+        "id": "card-5",
+        "column_id": "col-progress",
+        "title": "Diseñar las tarjetas",
+        "details": "Mejorar la jerarquía y el espaciado para leer las tareas de un vistazo.",
+        "position": 1
+      },
+      {
+        "id": "card-6",
+        "column_id": "col-review",
+        "title": "Revisar las interacciones",
+        "details": "Comprobar los estados al pasar el cursor, enfocar y cargar.",
+        "position": 0
+      },
+      {
+        "id": "card-7",
+        "column_id": "col-done",
+        "title": "Publicar la página de marketing",
+        "details": "Texto aprobado y recursos gráficos listos para publicar.",
+        "position": 0
+      },
+      {
+        "id": "card-8",
+        "column_id": "col-done",
+        "title": "Cerrar el ciclo de incorporación",
+        "details": "Documentar los cambios y compartirlos con el equipo.",
+        "position": 1
+      }
+    ]
+  }
+}

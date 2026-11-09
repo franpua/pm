@@ -1,16 +1,286 @@
+import secrets
+import sqlite3
+from contextlib import asynccontextmanager, closing
 from pathlib import Path
+from typing import Annotated, Iterator
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.staticfiles import StaticFiles
 
-app = FastAPI(title="Project Manager API")
+from app.database import (
+    connect,
+    create_card,
+    database_path_from_environment,
+    initialize_database,
+    normalize_card_positions,
+    read_board,
+    reorder_card,
+    write_transaction,
+)
+from app.schemas import CardCreate, CardMove, CardUpdate, ColumnUpdate, LoginRequest
+from app.security import verify_password
+
 STATIC_DIR = Path(__file__).parent.parent / "static"
-static_files = StaticFiles(directory=STATIC_DIR, html=True, check_dir=False)
+SESSION_COOKIE = "pm_session"
+SESSION_MAX_AGE = 60 * 60 * 12
 
 
-@app.get("/api/health")
-def health_check() -> dict[str, str]:
-    return {"status": "ok"}
+def create_app(
+    database_path: Path | None = None, static_dir: Path = STATIC_DIR
+) -> FastAPI:
+    resolved_database_path = database_path or database_path_from_environment()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.database_path = resolved_database_path
+        app.state.sessions = {}
+        initialize_database(resolved_database_path)
+        yield
+        app.state.sessions.clear()
+
+    app = FastAPI(title="Project Manager API", lifespan=lifespan)
+
+    def get_connection(request: Request) -> Iterator[sqlite3.Connection]:
+        connection = connect(request.app.state.database_path)
+        try:
+            yield connection
+        finally:
+            connection.close()
+
+    def get_current_user_id(request: Request) -> str:
+        session_id = request.cookies.get(SESSION_COOKIE)
+        user_id = request.app.state.sessions.get(session_id)
+        if user_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Inicia sesión para continuar.",
+            )
+        return user_id
+
+    @app.get("/api/health")
+    def health_check() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.post("/api/auth/login")
+    def login(
+        payload: LoginRequest, request: Request, response: Response
+    ) -> dict[str, str]:
+        with closing(connect(request.app.state.database_path)) as connection:
+            user = connection.execute(
+                "SELECT id, username, password_hash FROM users WHERE username = ?",
+                (payload.username,),
+            ).fetchone()
+        if user is None or not verify_password(payload.password, user["password_hash"]):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="El usuario o la contraseña no son correctos.",
+            )
+
+        session_id = secrets.token_urlsafe(32)
+        request.app.state.sessions[session_id] = user["id"]
+        response.set_cookie(
+            key=SESSION_COOKIE,
+            value=session_id,
+            max_age=SESSION_MAX_AGE,
+            httponly=True,
+            samesite="lax",
+            secure=False,
+            path="/",
+        )
+        return {"username": user["username"]}
+
+    @app.post("/api/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
+    def logout(request: Request, response: Response) -> Response:
+        session_id = request.cookies.get(SESSION_COOKIE)
+        if session_id is not None:
+            request.app.state.sessions.pop(session_id, None)
+        response.delete_cookie(
+            key=SESSION_COOKIE,
+            httponly=True,
+            samesite="lax",
+            secure=False,
+            path="/",
+        )
+        response.status_code = status.HTTP_204_NO_CONTENT
+        return response
+
+    @app.get("/api/auth/me")
+    def current_user(
+        user_id: Annotated[str, Depends(get_current_user_id)],
+        connection: Annotated[sqlite3.Connection, Depends(get_connection)],
+    ) -> dict[str, str]:
+        user = connection.execute(
+            "SELECT username FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+        if user is None:
+            raise HTTPException(status_code=401, detail="La sesión ya no es válida.")
+        return {"username": user["username"]}
+
+    @app.get("/api/board")
+    def get_board(
+        user_id: Annotated[str, Depends(get_current_user_id)],
+        connection: Annotated[sqlite3.Connection, Depends(get_connection)],
+    ) -> dict[str, object]:
+        return read_board(connection, user_id)
+
+    @app.patch("/api/columns/{column_id}")
+    def rename_column(
+        column_id: str,
+        payload: ColumnUpdate,
+        user_id: Annotated[str, Depends(get_current_user_id)],
+        connection: Annotated[sqlite3.Connection, Depends(get_connection)],
+    ) -> dict[str, object]:
+        title = payload.title.strip()
+        if not title:
+            raise HTTPException(status_code=422, detail="El nombre no puede estar vacío.")
+        board = connection.execute(
+            "SELECT id FROM boards WHERE user_id = ?", (user_id,)
+        ).fetchone()
+        with write_transaction(connection):
+            result = connection.execute(
+                "UPDATE columns SET title = ? WHERE id = ? AND board_id = ?",
+                (title, column_id, board["id"]),
+            )
+        if result.rowcount == 0:
+            raise HTTPException(status_code=404, detail="No existe la columna.")
+        return read_board(connection, user_id)
+
+    @app.post("/api/columns/{column_id}/cards", status_code=status.HTTP_201_CREATED)
+    def add_card(
+        column_id: str,
+        payload: CardCreate,
+        user_id: Annotated[str, Depends(get_current_user_id)],
+        connection: Annotated[sqlite3.Connection, Depends(get_connection)],
+    ) -> dict[str, object]:
+        title = payload.title.strip()
+        if not title:
+            raise HTTPException(
+                status_code=422, detail="El título de la tarjeta no puede estar vacío."
+            )
+        board = connection.execute(
+            "SELECT id FROM boards WHERE user_id = ?", (user_id,)
+        ).fetchone()
+        try:
+            with write_transaction(connection):
+                create_card(
+                    connection,
+                    board["id"],
+                    column_id,
+                    title,
+                    payload.details.strip(),
+                )
+        except LookupError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        return read_board(connection, user_id)
+
+    @app.patch("/api/cards/{card_id}")
+    def edit_card(
+        card_id: str,
+        payload: CardUpdate,
+        user_id: Annotated[str, Depends(get_current_user_id)],
+        connection: Annotated[sqlite3.Connection, Depends(get_connection)],
+    ) -> dict[str, object]:
+        changes = payload.model_dump(exclude_unset=True)
+        if not changes:
+            raise HTTPException(status_code=422, detail="Indica algún campo para editar.")
+        if any(value is None for value in changes.values()):
+            raise HTTPException(
+                status_code=422, detail="Los campos no pueden ser nulos."
+            )
+        if "title" in changes:
+            changes["title"] = changes["title"].strip()
+            if not changes["title"]:
+                raise HTTPException(
+                    status_code=422, detail="El título no puede estar vacío."
+                )
+        if "details" in changes and changes["details"] is not None:
+            changes["details"] = changes["details"].strip()
+        board = connection.execute(
+            "SELECT id FROM boards WHERE user_id = ?", (user_id,)
+        ).fetchone()
+        assignments = ", ".join(f"{field} = ?" for field in changes)
+        with write_transaction(connection):
+            result = connection.execute(
+                f"""
+                UPDATE cards
+                SET {assignments}
+                WHERE id = ? AND column_id IN (
+                    SELECT id FROM columns WHERE board_id = ?
+                )
+                """,
+                [*changes.values(), card_id, board["id"]],
+            )
+        if result.rowcount == 0:
+            raise HTTPException(status_code=404, detail="No existe la tarjeta.")
+        return read_board(connection, user_id)
+
+    @app.delete("/api/cards/{card_id}")
+    def delete_card(
+        card_id: str,
+        user_id: Annotated[str, Depends(get_current_user_id)],
+        connection: Annotated[sqlite3.Connection, Depends(get_connection)],
+    ) -> dict[str, object]:
+        board = connection.execute(
+            "SELECT id FROM boards WHERE user_id = ?", (user_id,)
+        ).fetchone()
+        with write_transaction(connection):
+            card = connection.execute(
+                """
+                SELECT cards.column_id
+                FROM cards
+                JOIN columns ON columns.id = cards.column_id
+                WHERE cards.id = ? AND columns.board_id = ?
+                """,
+                (card_id, board["id"]),
+            ).fetchone()
+            if card is None:
+                raise HTTPException(status_code=404, detail="No existe la tarjeta.")
+            card_ids = [
+                row["id"]
+                for row in connection.execute(
+                    """
+                    SELECT id FROM cards
+                    WHERE column_id = ? AND id != ?
+                    ORDER BY position
+                    """,
+                    (card["column_id"], card_id),
+                ).fetchall()
+            ]
+            connection.execute("DELETE FROM cards WHERE id = ?", (card_id,))
+            normalize_card_positions(connection, card["column_id"], card_ids)
+        return read_board(connection, user_id)
+
+    @app.put("/api/cards/{card_id}/position")
+    def move_card(
+        card_id: str,
+        payload: CardMove,
+        user_id: Annotated[str, Depends(get_current_user_id)],
+        connection: Annotated[sqlite3.Connection, Depends(get_connection)],
+    ) -> dict[str, object]:
+        board = connection.execute(
+            "SELECT id FROM boards WHERE user_id = ?", (user_id,)
+        ).fetchone()
+        try:
+            with write_transaction(connection):
+                reorder_card(
+                    connection,
+                    board["id"],
+                    card_id,
+                    payload.column_id,
+                    payload.position,
+                )
+        except LookupError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        return read_board(connection, user_id)
+
+    app.mount(
+        "/",
+        StaticFiles(directory=static_dir, html=True, check_dir=False),
+        name="frontend",
+    )
+    return app
 
 
-app.mount("/", static_files, name="frontend")
+app = create_app()

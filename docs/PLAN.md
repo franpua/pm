@@ -64,11 +64,11 @@ El trabajo de cada parte se considera terminado solo al satisfacer sus criterios
 
 ## Parte 5: Propuesta y aprobación del esquema de datos
 
-- [ ] Definir y guardar una propuesta JSON validable para usuarios, tablero, columnas, tarjetas y orden de las tarjetas.
-- [ ] Definir claves, relaciones, restricciones, identificadores y valores iniciales, manteniendo soporte para varios usuarios y un tablero por usuario.
-- [ ] Documentar en `docs/` el esquema, cómo se representa el orden y cómo se crea/inicializa la base de datos.
-- [ ] Aclarar cómo se conserva la identidad del único usuario de demostración sin limitar el modelo a un único usuario futuro.
-- [ ] Presentar la propuesta al usuario y esperar su aprobación antes de implementar la persistencia.
+- [x] Definir y guardar una propuesta JSON validable para usuarios, tablero, columnas, tarjetas y orden de las tarjetas.
+- [x] Definir claves, relaciones, restricciones, identificadores y valores iniciales, manteniendo soporte para varios usuarios y un tablero por usuario.
+- [x] Documentar en `docs/` el esquema, cómo se representa el orden y cómo se crea/inicializa la base de datos.
+- [x] Aclarar cómo se conserva la identidad del único usuario de demostración sin limitar el modelo a un único usuario futuro.
+- [x] Presentar la propuesta al usuario y obtener su aprobación antes de implementar la persistencia.
 
 **Pruebas:** validar que el JSON se puede analizar; revisar que las referencias entre usuario, tablero, columnas y tarjetas sean coherentes y que el modelo permita más usuarios sin cambiar su estructura básica.
 
@@ -76,12 +76,12 @@ El trabajo de cada parte se considera terminado solo al satisfacer sus criterios
 
 ## Parte 6: API de tablero y persistencia SQLite
 
-- [ ] Implementar el esquema aprobado con SQLite y crear automáticamente la base de datos y los datos iniciales cuando no existan.
-- [ ] Añadir operaciones de backend para iniciar/cerrar sesión y obtener/modificar el tablero del usuario autenticado.
-- [ ] Validar en el servidor las operaciones de columnas y tarjetas, conservando las cinco columnas fijas y evitando referencias inconsistentes.
-- [ ] Persistir títulos de columnas, contenido de tarjetas y orden/movimientos de forma atómica.
-- [ ] Mantener la base de datos en una ruta montada como volumen Docker y excluirla del control de versiones.
-- [ ] Manejar errores de validación, sesión y base de datos con respuestas HTTP explícitas.
+- [x] Implementar el esquema aprobado con SQLite y crear automáticamente la base de datos y los datos iniciales cuando no existan.
+- [x] Añadir operaciones de backend para iniciar/cerrar sesión y obtener/modificar el tablero del usuario autenticado.
+- [x] Validar en el servidor las operaciones de columnas y tarjetas, conservando las cinco columnas fijas y evitando referencias inconsistentes.
+- [x] Persistir títulos de columnas, contenido de tarjetas y orden/movimientos de forma atómica.
+- [x] Mantener la base de datos en una ruta montada como volumen Docker y excluirla del control de versiones.
+- [x] Manejar errores de validación, sesión y base de datos con respuestas HTTP explícitas.
 
 **Pruebas:** pruebas `pytest` para inicialización en base nueva, autenticación, permisos, lectura, creación/edición/eliminación/movimiento de tarjetas, renombrado, validación y persistencia tras reiniciar la aplicación. Usar bases temporales en pruebas.
 
