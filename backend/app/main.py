@@ -6,8 +6,11 @@ from typing import Annotated, Iterator
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
 
+from app.chat import InvalidChatActions, apply_chat_actions
 from app.database import (
+    BoardData,
     connect,
     create_card,
     database_path_from_environment,
@@ -15,6 +18,7 @@ from app.database import (
     normalize_card_positions,
     read_board,
     reorder_card,
+    update_card,
     write_transaction,
 )
 from app.openrouter import (
@@ -23,8 +27,17 @@ from app.openrouter import (
     OpenRouterInvalidResponseError,
     OpenRouterProviderError,
     check_arithmetic,
+    complete_chat,
 )
-from app.schemas import CardCreate, CardMove, CardUpdate, ColumnUpdate, LoginRequest
+from app.schemas import (
+    CardCreate,
+    CardMove,
+    CardUpdate,
+    ChatCompletionOutput,
+    ChatRequest,
+    ColumnUpdate,
+    LoginRequest,
+)
 from app.security import verify_password
 
 STATIC_DIR = Path(__file__).parent.parent / "static"
@@ -83,6 +96,39 @@ def create_app(
         ) as error:
             raise HTTPException(status_code=502, detail=str(error)) from error
         return {"answer": answer}
+
+    @app.post("/api/chat")
+    async def chat(
+        payload: ChatRequest,
+        user_id: Annotated[str, Depends(get_current_user_id)],
+        connection: Annotated[sqlite3.Connection, Depends(get_connection)],
+    ) -> dict[str, object]:
+        board = read_board(connection, user_id)
+        try:
+            raw_output = await complete_chat(
+                payload.message, payload.history, board
+            )
+            output = ChatCompletionOutput.model_validate(raw_output)
+        except OpenRouterConfigurationError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+        except (
+            OpenRouterConnectionError,
+            OpenRouterProviderError,
+            OpenRouterInvalidResponseError,
+            ValidationError,
+        ) as error:
+            raise HTTPException(
+                status_code=502,
+                detail="La IA devolvió una respuesta no válida o no disponible.",
+            ) from error
+
+        try:
+            updated_board = apply_chat_actions(
+                connection, user_id, output.actions
+            )
+        except InvalidChatActions as error:
+            raise HTTPException(status_code=502, detail=str(error)) from error
+        return {"reply": output.reply, "board": updated_board}
 
     @app.post("/api/auth/login")
     def login(
@@ -143,7 +189,7 @@ def create_app(
     def get_board(
         user_id: Annotated[str, Depends(get_current_user_id)],
         connection: Annotated[sqlite3.Connection, Depends(get_connection)],
-    ) -> dict[str, object]:
+    ) -> BoardData:
         return read_board(connection, user_id)
 
     @app.patch("/api/columns/{column_id}")
@@ -221,19 +267,9 @@ def create_app(
         board = connection.execute(
             "SELECT id FROM boards WHERE user_id = ?", (user_id,)
         ).fetchone()
-        assignments = ", ".join(f"{field} = ?" for field in changes)
         with write_transaction(connection):
-            result = connection.execute(
-                f"""
-                UPDATE cards
-                SET {assignments}
-                WHERE id = ? AND column_id IN (
-                    SELECT id FROM columns WHERE board_id = ?
-                )
-                """,
-                [*changes.values(), card_id, board["id"]],
-            )
-        if result.rowcount == 0:
+            updated = update_card(connection, board["id"], card_id, changes)
+        if not updated:
             raise HTTPException(status_code=404, detail="No existe la tarjeta.")
         return read_board(connection, user_id)
 

@@ -4,6 +4,7 @@ import uuid
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
+from typing import TypedDict
 
 from app.security import hash_password
 
@@ -80,6 +81,24 @@ INITIAL_CARDS = [
         1,
     ),
 ]
+
+
+class CardData(TypedDict):
+    id: str
+    title: str
+    details: str
+
+
+class ColumnData(TypedDict):
+    id: str
+    title: str
+    cardIds: list[str]
+
+
+class BoardData(TypedDict):
+    columns: list[ColumnData]
+    cards: dict[str, CardData]
+
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -168,7 +187,7 @@ def initialize_database(database_path: Path) -> None:
             )
 
 
-def read_board(connection: sqlite3.Connection, user_id: str) -> dict[str, object]:
+def read_board(connection: sqlite3.Connection, user_id: str) -> BoardData:
     board = connection.execute(
         "SELECT id FROM boards WHERE user_id = ?", (user_id,)
     ).fetchone()
@@ -239,6 +258,26 @@ def create_card(
         (card_id, column_id, title, details, position),
     )
     return card_id
+
+
+def update_card(
+    connection: sqlite3.Connection,
+    board_id: str,
+    card_id: str,
+    changes: dict[str, str],
+) -> bool:
+    assignments = ", ".join(f"{field} = ?" for field in changes)
+    result = connection.execute(
+        f"""
+        UPDATE cards
+        SET {assignments}
+        WHERE id = ? AND column_id IN (
+            SELECT id FROM columns WHERE board_id = ?
+        )
+        """,
+        [*changes.values(), card_id, board_id],
+    )
+    return result.rowcount > 0
 
 
 def normalize_card_positions(

@@ -54,6 +54,30 @@ def mock_openrouter(
     )
 
 
+def mock_chat_output(
+    monkeypatch: pytest.MonkeyPatch,
+    output: object,
+    captured_request: dict[str, object] | None = None,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if captured_request is not None:
+            captured_request.update(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(output, ensure_ascii=False)
+                        }
+                    }
+                ]
+            },
+        )
+
+    mock_openrouter(monkeypatch, handler)
+
+
 def test_health_and_static_html(client: TestClient) -> None:
     health = client.get("/api/health")
     page = client.get("/")
@@ -157,6 +181,237 @@ def test_ai_check_rejects_invalid_provider_response(
     assert response.status_code == 502
     assert response.json() == {
         "detail": "OpenRouter devolvió una respuesta no válida."
+    }
+
+
+def test_chat_requires_authentication(client: TestClient) -> None:
+    assert client.post("/api/chat", json={"message": "Crea una tarea"}).status_code == 401
+
+
+def test_chat_sends_history_and_current_board_and_persists_actions(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    login(client)
+    original_board = client.get("/api/board").json()
+    request_payload: dict[str, object] = {}
+    mock_chat_output(
+        monkeypatch,
+        {
+            "reply": "He actualizado y organizado las tareas.",
+            "actions": [
+                {
+                    "type": "edit_card",
+                    "card_id": "card-1",
+                    "title": "Objetivos actualizados",
+                    "details": "Ajustados para el trimestre.",
+                },
+                {
+                    "type": "move_card",
+                    "card_id": "card-2",
+                    "column_id": "col-progress",
+                    "position": 0,
+                },
+                {
+                    "type": "create_card",
+                    "column_id": "col-backlog",
+                    "title": "Nueva tarea",
+                    "details": "Creada desde el chat.",
+                },
+            ],
+        },
+        request_payload,
+    )
+
+    response = client.post(
+        "/api/chat",
+        json={
+            "message": "Actualiza los objetivos y mueve opiniones a En curso.",
+            "history": [
+                {"role": "user", "content": "Estamos planificando el trimestre."},
+                {"role": "assistant", "content": "Entendido."},
+            ],
+        },
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["reply"] == "He actualizado y organizado las tareas."
+    assert result["board"]["cards"]["card-1"] == {
+        "id": "card-1",
+        "title": "Objetivos actualizados",
+        "details": "Ajustados para el trimestre.",
+    }
+    assert result["board"]["columns"][0]["cardIds"][-1] not in original_board[
+        "cards"
+    ]
+    columns = {column["id"]: column for column in result["board"]["columns"]}
+    assert columns["col-backlog"]["cardIds"][0] == "card-1"
+    assert columns["col-progress"]["cardIds"] == ["card-2", "card-4", "card-5"]
+    assert len(result["board"]["cards"]) == len(original_board["cards"]) + 1
+    assert client.get("/api/board").json() == result["board"]
+
+    messages = request_payload["messages"]
+    assert request_payload["model"] == openrouter.OPENROUTER_MODEL
+    assert request_payload["response_format"] == {"type": "json_object"}
+    assert messages[0]["role"] == "system"
+    assert messages[1:] == [
+        {
+            "role": "user",
+            "content": "Estamos planificando el trimestre.",
+        },
+        {"role": "assistant", "content": "Entendido."},
+        {
+            "role": "user",
+            "content": json.dumps(
+                {
+                    "message": "Actualiza los objetivos y mueve opiniones a En curso.",
+                    "board": original_board,
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ),
+        },
+    ]
+
+
+def test_chat_without_actions_returns_unchanged_board(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    login(client)
+    board = client.get("/api/board").json()
+    mock_chat_output(monkeypatch, {"reply": "No hace falta cambiar el tablero."})
+
+    response = client.post("/api/chat", json={"message": "¿Qué tareas hay?"})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "reply": "No hace falta cambiar el tablero.",
+        "board": board,
+    }
+    assert client.get("/api/board").json() == board
+
+
+@pytest.mark.parametrize(
+    "invalid_action",
+    [
+        {"type": "edit_card", "card_id": "missing-card", "title": "Cambio"},
+        {
+            "type": "create_card",
+            "column_id": "missing-column",
+            "title": "Nueva tarjeta",
+        },
+        {
+            "type": "move_card",
+            "card_id": "card-1",
+            "column_id": "col-done",
+            "position": 99,
+        },
+        {"type": "delete_card", "card_id": "card-1"},
+    ],
+)
+def test_chat_rejects_invalid_actions_without_partial_changes(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    invalid_action: dict[str, object],
+) -> None:
+    login(client)
+    original_board = client.get("/api/board").json()
+    mock_chat_output(
+        monkeypatch,
+        {
+            "reply": "Intenté modificar el tablero.",
+            "actions": [
+                {
+                    "type": "create_card",
+                    "column_id": "col-backlog",
+                    "title": "No debe guardarse",
+                },
+                invalid_action,
+            ],
+        },
+    )
+
+    response = client.post("/api/chat", json={"message": "Cambia el tablero."})
+
+    assert response.status_code == 502
+    assert client.get("/api/board").json() == original_board
+
+
+def test_chat_rejects_malformed_model_output(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    login(client)
+    original_board = client.get("/api/board").json()
+    mock_chat_output(
+        monkeypatch,
+        {
+            "reply": "Cambio no permitido.",
+            "actions": [
+                {
+                    "type": "edit_card",
+                    "card_id": "card-1",
+                    "title": "Cambio",
+                    "execute": "acción arbitraria",
+                }
+            ],
+        },
+    )
+
+    response = client.post("/api/chat", json={"message": "Actualiza una tarjeta."})
+
+    assert response.status_code == 502
+    assert client.get("/api/board").json() == original_board
+
+
+def test_chat_reports_missing_key_and_provider_errors(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    login(client)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+
+    missing_key = client.post("/api/chat", json={"message": "Hola"})
+    assert missing_key.status_code == 503
+
+    def provider_error(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, json={"error": {"message": "private provider info"}})
+
+    mock_openrouter(monkeypatch, provider_error)
+    provider_response = client.post("/api/chat", json={"message": "Hola"})
+
+    assert provider_response.status_code == 502
+    assert "private provider info" not in provider_response.text
+
+
+def test_chat_rejects_invalid_json_from_model(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": "no es JSON"}}]}
+        )
+
+    mock_openrouter(monkeypatch, handler)
+    login(client)
+
+    response = client.post("/api/chat", json={"message": "Hola"})
+
+    assert response.status_code == 502
+
+
+def test_chat_reports_connection_error(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("network unavailable", request=request)
+
+    mock_openrouter(monkeypatch, handler)
+    login(client)
+
+    response = client.post("/api/chat", json={"message": "Hola"})
+
+    assert response.status_code == 502
+    assert response.json() == {
+        "detail": "La IA devolvió una respuesta no válida o no disponible."
     }
 
 

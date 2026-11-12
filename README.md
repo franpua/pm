@@ -7,7 +7,7 @@ Requiere Docker con Docker Compose v2.1 o posterior.
 
 La aplicación se sirve en `http://localhost:8000`; la ruta de salud de la API es `/api/health`.
 
-Para habilitar la comprobación de OpenRouter, copia `.env.example` a `.env` y configura `OPENROUTER_API_KEY`. Tras iniciar sesión, `POST /api/ai/check` prueba el modelo; sin clave, el resto de la aplicación sigue disponible.
+Para habilitar OpenRouter, copia `.env.example` a `.env` y configura `OPENROUTER_API_KEY`. Tras iniciar sesión, `POST /api/ai/check` prueba el modelo y `POST /api/chat` permite conversar sobre el tablero y solicitar cambios; sin clave, el resto de la aplicación sigue disponible.
 
 Inicia sesión con `usuario` / `contraseña`. El backend verifica las credenciales y mantiene la sesión en una cookie `HttpOnly`; esta cuenta es solo para uso local y no está diseñada como autenticación de producción.
 

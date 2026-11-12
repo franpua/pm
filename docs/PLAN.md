@@ -114,15 +114,17 @@ El trabajo de cada parte se considera terminado solo al satisfacer sus criterios
 
 ## Parte 9: Chat con salida estructurada y cambios de tablero
 
-- [ ] Definir un contrato validable para entrada de chat (mensaje, historial necesario y tablero actual) y salida (respuesta y actualización opcional).
-- [ ] Enviar a la IA el tablero actual y el historial de conversación requerido, limitando el contexto a lo necesario para la solicitud.
-- [ ] Validar en backend la salida de la IA antes de aceptar cambios; rechazar operaciones mal formadas o referencias a elementos inexistentes.
-- [ ] Aplicar los cambios válidos mediante la misma lógica de persistencia/API usada por las operaciones directas del tablero.
-- [ ] No permitir que texto de la respuesta del modelo omita las validaciones del servidor ni ejecute acciones arbitrarias.
+- [x] Definir un contrato validable para entrada de chat (mensaje, historial necesario y tablero actual) y salida (respuesta y actualización opcional).
+- [x] Enviar a la IA el tablero actual y el historial de conversación requerido, limitando el contexto a lo necesario para la solicitud.
+- [x] Validar en backend la salida de la IA antes de aceptar cambios; rechazar operaciones mal formadas o referencias a elementos inexistentes.
+- [x] Aplicar los cambios válidos mediante la misma lógica de persistencia/API usada por las operaciones directas del tablero.
+- [x] No permitir que texto de la respuesta del modelo omita las validaciones del servidor ni ejecute acciones arbitrarias.
 
 **Pruebas:** pruebas backend simulando respuestas válidas, sin cambios, mal formadas y errores del proveedor; comprobar que solo las actualizaciones válidas se persisten y que las respuestas incluyen el mensaje y el estado actualizado según el contrato.
 
 **Criterios de éxito:** cada solicitud usa el tablero actual y el contexto de conversación; la respuesta se valida antes de cambiar SQLite; las pruebas cubren cambios de una o varias tarjetas sin depender de OpenRouter real.
+
+**Contrato implementado:** `POST /api/chat` recibe `{ "message": "...", "history": [{ "role": "user|assistant", "content": "..." }] }`; el historial es opcional y admite hasta 20 mensajes. Devuelve `{ "reply": "...", "board": { "columns": [...], "cards": {...} } }`. La IA solo puede proponer acciones `create_card`, `edit_card` y `move_card`; las referencias y posiciones se comprueban contra el tablero vigente y todas las acciones se guardan en una única transacción. Una salida estructural o semánticamente inválida no modifica SQLite.
 
 ## Parte 10: Widget de chat y aceptación integral
 
