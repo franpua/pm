@@ -103,10 +103,10 @@ El trabajo de cada parte se considera terminado solo al satisfacer sus criterios
 
 ## Parte 8: Conectividad básica con OpenRouter
 
-- [ ] Implementar un cliente de backend para OpenRouter que lea `OPENROUTER_API_KEY` del entorno y use `openai/gpt-oss-120b:free`.
-- [ ] No registrar ni devolver la clave; configurar `.env` local y `.gitignore` sin guardar secretos en la imagen o en Git.
-- [ ] Añadir una comprobación mínima de IA con una pregunta de aritmética (2+2) para verificar petición y respuesta.
-- [ ] Definir manejo explícito de errores de configuración, red, proveedor y respuestas no válidas.
+- [x] Implementar un cliente de backend para OpenRouter que lea `OPENROUTER_API_KEY` del entorno y use `openai/gpt-oss-120b:free`.
+- [x] No registrar ni devolver la clave; configurar `.env` local y `.gitignore` sin guardar secretos en la imagen o en Git.
+- [x] Añadir una comprobación mínima de IA con una pregunta de aritmética (2+2) para verificar petición y respuesta.
+- [x] Definir manejo explícito de errores de configuración, red, proveedor y respuestas no válidas.
 
 **Pruebas:** pruebas unitarias con el cliente HTTP simulado para éxito y errores. La llamada real de comprobación a OpenRouter será manual/opcional, solo si hay una clave configurada; no se imprimirá su valor.
 

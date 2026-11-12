@@ -17,6 +17,13 @@ from app.database import (
     reorder_card,
     write_transaction,
 )
+from app.openrouter import (
+    OpenRouterConfigurationError,
+    OpenRouterConnectionError,
+    OpenRouterInvalidResponseError,
+    OpenRouterProviderError,
+    check_arithmetic,
+)
 from app.schemas import CardCreate, CardMove, CardUpdate, ColumnUpdate, LoginRequest
 from app.security import verify_password
 
@@ -60,6 +67,22 @@ def create_app(
     @app.get("/api/health")
     def health_check() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.post("/api/ai/check")
+    async def check_ai_connection(
+        user_id: Annotated[str, Depends(get_current_user_id)],
+    ) -> dict[str, str]:
+        try:
+            answer = await check_arithmetic()
+        except OpenRouterConfigurationError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+        except (
+            OpenRouterConnectionError,
+            OpenRouterProviderError,
+            OpenRouterInvalidResponseError,
+        ) as error:
+            raise HTTPException(status_code=502, detail=str(error)) from error
+        return {"answer": answer}
 
     @app.post("/api/auth/login")
     def login(

@@ -1,11 +1,14 @@
+import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app import openrouter
 from app.database import DEMO_PASSWORD, DEMO_USERNAME, connect, initialize_database
 from app.main import SESSION_COOKIE, create_app
 from app.security import hash_password, verify_password
@@ -39,6 +42,18 @@ def login(client: TestClient) -> None:
     assert response.status_code == 200
 
 
+def mock_openrouter(
+    monkeypatch: pytest.MonkeyPatch,
+    handler: Callable[[httpx.Request], httpx.Response],
+) -> None:
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-secret")
+    monkeypatch.setattr(
+        openrouter,
+        "_create_http_client",
+        lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+
+
 def test_health_and_static_html(client: TestClient) -> None:
     health = client.get("/api/health")
     page = client.get("/")
@@ -48,6 +63,101 @@ def test_health_and_static_html(client: TestClient) -> None:
     assert page.status_code == 200
     assert "text/html" in page.headers["content-type"]
     assert "<h1>Tablero Kanban</h1>" in page.text
+
+
+def test_ai_check_requires_authentication(client: TestClient) -> None:
+    assert client.post("/api/ai/check").status_code == 401
+
+
+def test_ai_check_sends_arithmetic_prompt_and_returns_answer(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request_payload: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == openrouter.OPENROUTER_API_URL
+        assert request.headers["Authorization"] == "Bearer test-secret"
+        request_payload.update(json.loads(request.content))
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": "4"}}]}
+        )
+
+    mock_openrouter(monkeypatch, handler)
+    login(client)
+
+    response = client.post("/api/ai/check")
+
+    assert response.status_code == 200
+    assert response.json() == {"answer": "4"}
+    assert request_payload["model"] == openrouter.OPENROUTER_MODEL
+    assert request_payload["messages"] == [
+        {
+            "role": "user",
+            "content": "¿Cuánto es 2 + 2? Responde solo con el resultado.",
+        }
+    ]
+    assert "test-secret" not in response.text
+
+
+def test_ai_check_reports_missing_configuration(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    login(client)
+
+    response = client.post("/api/ai/check")
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "OPENROUTER_API_KEY no está configurada."}
+
+
+def test_ai_check_reports_connection_error(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("network unavailable", request=request)
+
+    mock_openrouter(monkeypatch, handler)
+    login(client)
+
+    response = client.post("/api/ai/check")
+
+    assert response.status_code == 502
+    assert response.json() == {"detail": "No se pudo conectar con OpenRouter."}
+    assert "test-secret" not in response.text
+
+
+def test_ai_check_reports_provider_error(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, json={"error": {"message": "test-secret"}})
+
+    mock_openrouter(monkeypatch, handler)
+    login(client)
+
+    response = client.post("/api/ai/check")
+
+    assert response.status_code == 502
+    assert response.json() == {"detail": "OpenRouter respondió con HTTP 429."}
+    assert "test-secret" not in response.text
+
+
+def test_ai_check_rejects_invalid_provider_response(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"choices": []})
+
+    mock_openrouter(monkeypatch, handler)
+    login(client)
+
+    response = client.post("/api/ai/check")
+
+    assert response.status_code == 502
+    assert response.json() == {
+        "detail": "OpenRouter devolvió una respuesta no válida."
+    }
 
 
 def test_board_requires_authentication_and_login_sets_http_only_cookie(
