@@ -89,11 +89,11 @@ El trabajo de cada parte se considera terminado solo al satisfacer sus criterios
 
 ## Parte 7: Frontend conectado al backend
 
-- [ ] Sustituir el estado local de demostración por datos obtenidos y modificados mediante la API.
-- [ ] Conectar el inicio y cierre de sesión con el backend, usando una sesión que no exponga el secreto de autenticación al JavaScript del navegador.
-- [ ] Conectar renombrado, altas, ediciones, eliminaciones y movimientos con la persistencia del servidor.
-- [ ] Mostrar estados de carga y errores de API sin perder silenciosamente cambios ni mostrar datos inventados como guardados.
-- [ ] Confirmar que cerrar sesión impide recuperar el tablero y que iniciar sesión de nuevo carga el estado persistido.
+- [x] Sustituir el estado local de demostración por datos obtenidos y modificados mediante la API.
+- [x] Conectar el inicio y cierre de sesión con el backend, usando una sesión que no exponga el secreto de autenticación al JavaScript del navegador.
+- [x] Conectar renombrado, altas, ediciones, eliminaciones y movimientos con la persistencia del servidor.
+- [x] Mostrar estados de carga y errores de API sin perder silenciosamente cambios ni mostrar datos inventados como guardados.
+- [x] Confirmar que cerrar sesión impide recuperar el tablero y que iniciar sesión de nuevo carga el estado persistido.
 
 **Pruebas:** pruebas unitarias de cliente con API simulada; Playwright para inicio de sesión, operaciones del tablero, recarga, persistencia y cierre de sesión contra la aplicación empaquetada. Ejecutar también las suites backend y frontend.
 

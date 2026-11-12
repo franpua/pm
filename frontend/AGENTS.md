@@ -2,7 +2,7 @@
 
 ## Estado actual
 
-El frontend es una aplicación Next.js con App Router y TypeScript. La ruta `src/app/page.tsx` muestra el tablero Kanban. Actualmente es una demostración exclusivamente de frontend: el estado del tablero vive en memoria y se inicializa con datos de ejemplo; todavía no hay inicio de sesión, API ni persistencia.
+El frontend es una aplicación Next.js con App Router y TypeScript. La ruta `src/app/page.tsx` muestra el tablero Kanban y `src/components/KanbanBoard.tsx` coordina la sesión y las operaciones del tablero mediante la API de FastAPI. El servidor es la fuente de verdad; el navegador no guarda credenciales ni datos de sesión en `localStorage`.
 
 ## Organización
 
@@ -11,7 +11,8 @@ El frontend es una aplicación Next.js con App Router y TypeScript. La ruta `src
 - `src/components/KanbanColumn.tsx`: columna editable, destino de tarjetas y formulario para añadirlas.
 - `src/components/KanbanCard.tsx` y `KanbanCardPreview.tsx`: tarjeta ordenable y vista durante el arrastre.
 - `src/components/NewCardForm.tsx`: formulario de creación de tarjetas.
-- `src/lib/kanban.ts`: tipos `Card`, `Column` y `BoardData`, datos iniciales, generación de identificadores y lógica pura para mover tarjetas.
+- `src/lib/kanban.ts`: tipos `Card`, `Column` y `BoardData`, datos iniciales para pruebas y lógica pura del modelo.
+- `src/lib/api.ts`: cliente de la API; las peticiones de mismo origen envían la cookie de sesión `HttpOnly`.
 - `*.test.tsx` y `*.test.ts`: pruebas unitarias con Vitest y Testing Library.
 - `tests/`: pruebas de navegador con Playwright.
 
@@ -23,4 +24,4 @@ El frontend es una aplicación Next.js con App Router y TypeScript. La ruta `src
 - `npm run test:e2e`: pruebas Playwright.
 - `npm run build`: compilación de Next.js.
 
-Al modificar el tablero, mantener el modelo y las operaciones comunes en `src/lib/kanban.ts` cuando corresponda, y cubrir los cambios con pruebas. Next.js usa exportación estática (`output: "export"`); la imagen compila el sitio y FastAPI sirve `out/` desde `/`. Validar también contra el contenedor, no solo con el servidor de desarrollo. Para ejecutar Playwright contra el servicio empaquetado, definir `PLAYWRIGHT_BASE_URL` con la URL del contenedor. Mantener la paleta y las convenciones visuales existentes en `src/app/globals.css`.
+Al modificar el tablero, mantener el modelo en `src/lib/kanban.ts` cuando corresponda y enviar los cambios persistentes mediante `src/lib/api.ts`; cubrirlos con pruebas. Next.js usa exportación estática (`output: "export"`); la imagen compila el sitio y FastAPI sirve `out/` desde `/`. Validar también contra el contenedor, no solo con el servidor de desarrollo. Para ejecutar Playwright contra el servicio empaquetado, definir `PLAYWRIGHT_BASE_URL` con la URL del contenedor. Mantener la paleta y las convenciones visuales existentes en `src/app/globals.css`.

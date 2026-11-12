@@ -1,11 +1,27 @@
-import { render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { KanbanBoard } from "@/components/KanbanBoard";
+import { api, ApiError } from "@/lib/api";
+import { initialData, type BoardData } from "@/lib/kanban";
 
-const getFirstColumn = () => screen.getAllByTestId(/column-/i)[0];
+let serverAuthenticated = false;
+let serverBoard: BoardData;
 
-const login = async (username = "usuario", password = "contraseña") => {
+const cloneBoard = () =>
+  JSON.parse(JSON.stringify(serverBoard)) as BoardData;
+
+const signIn = async (
+  username = "usuario",
+  password = "contraseña"
+) => {
+  await screen.findByLabelText("Usuario");
   await userEvent.type(screen.getByLabelText("Usuario"), username);
   await userEvent.type(screen.getByLabelText("Contraseña"), password);
   await userEvent.click(screen.getByRole("button", { name: "Entrar" }));
@@ -13,83 +29,229 @@ const login = async (username = "usuario", password = "contraseña") => {
 
 describe("KanbanBoard", () => {
   beforeEach(() => {
+    vi.restoreAllMocks();
     localStorage.clear();
+    serverAuthenticated = false;
+    serverBoard = JSON.parse(JSON.stringify(initialData)) as BoardData;
+
+    vi.spyOn(api, "currentUser").mockImplementation(async () => {
+      if (!serverAuthenticated) {
+        throw new ApiError("Inicia sesión para continuar.", 401);
+      }
+      return { username: "usuario" };
+    });
+    vi.spyOn(api, "login").mockImplementation(async (username, password) => {
+      if (username !== "usuario" || password !== "contraseña") {
+        throw new ApiError(
+          "El usuario o la contraseña no son correctos.",
+          401
+        );
+      }
+      serverAuthenticated = true;
+      return { username };
+    });
+    vi.spyOn(api, "logout").mockImplementation(async () => {
+      serverAuthenticated = false;
+    });
+    vi.spyOn(api, "getBoard").mockImplementation(async () => cloneBoard());
+    vi.spyOn(api, "renameColumn").mockImplementation(async (columnId, title) => {
+      const column = serverBoard.columns.find(({ id }) => id === columnId);
+      if (!column) {
+        throw new ApiError("No existe la columna.", 404);
+      }
+      column.title = title;
+      return cloneBoard();
+    });
+    vi.spyOn(api, "createCard").mockImplementation(
+      async (columnId, title, details) => {
+        const column = serverBoard.columns.find(({ id }) => id === columnId);
+        if (!column) {
+          throw new ApiError("No existe la columna.", 404);
+        }
+        const id = "card-new";
+        serverBoard.cards[id] = { id, title, details };
+        column.cardIds.push(id);
+        return cloneBoard();
+      }
+    );
+    vi.spyOn(api, "updateCard").mockImplementation(
+      async (cardId, title, details) => {
+        serverBoard.cards[cardId] = { id: cardId, title, details };
+        return cloneBoard();
+      }
+    );
+    vi.spyOn(api, "deleteCard").mockImplementation(async (cardId) => {
+      delete serverBoard.cards[cardId];
+      serverBoard.columns = serverBoard.columns.map((column) => ({
+        ...column,
+        cardIds: column.cardIds.filter((id) => id !== cardId),
+      }));
+      return cloneBoard();
+    });
+    vi.spyOn(api, "moveCard").mockResolvedValue(cloneBoard());
   });
 
-  it("rejects incorrect credentials without showing the board", async () => {
+  it("uses the backend to reject invalid credentials", async () => {
     render(<KanbanBoard />);
-    await login("usuario", "incorrecta");
+    await signIn("usuario", "incorrecta");
 
-    expect(screen.getByRole("alert")).toHaveTextContent(
+    expect(await screen.findByRole("alert")).toHaveTextContent(
       "El usuario o la contraseña no son correctos."
     );
+    expect(api.login).toHaveBeenCalledWith("usuario", "incorrecta");
     expect(screen.queryByTestId(/column-/i)).not.toBeInTheDocument();
-    expect(localStorage.getItem("project-manager-demo-session")).toBeNull();
   });
 
-  it("logs in and logs out", async () => {
+  it("logs in, loads the backend board, and logs out through the API", async () => {
     render(<KanbanBoard />);
-    await login();
+    await signIn();
 
-    expect(screen.getByRole("heading", { name: "Tablero Kanban" })).toBeVisible();
-    expect(localStorage.getItem("project-manager-demo-session")).toBe("active");
+    expect(await screen.findByRole("heading", { name: "Tablero Kanban" })).toBeVisible();
+    expect(api.login).toHaveBeenCalledWith("usuario", "contraseña");
+    expect(api.getBoard).toHaveBeenCalled();
+    expect(screen.getAllByTestId(/column-/i)).toHaveLength(5);
+    expect(localStorage.length).toBe(0);
 
     await userEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }));
 
-    expect(screen.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
+    expect(api.logout).toHaveBeenCalled();
     expect(screen.queryByTestId(/column-/i)).not.toBeInTheDocument();
-    expect(localStorage.getItem("project-manager-demo-session")).toBeNull();
   });
 
-  it("shows the login screen before authentication", () => {
+  it("restores the server session and board when reloaded", async () => {
+    serverAuthenticated = true;
     render(<KanbanBoard />);
-    expect(screen.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
+
+    expect(await screen.findByRole("heading", { name: "Tablero Kanban" })).toBeVisible();
+    expect(api.currentUser).toHaveBeenCalled();
+    expect(api.getBoard).toHaveBeenCalled();
   });
 
-  it("renders five columns after login", async () => {
-    localStorage.setItem("project-manager-demo-session", "active");
-    render(<KanbanBoard />);
-    await screen.findByRole("heading", { name: "Tablero Kanban" });
-    expect(screen.getAllByTestId(/column-/i)).toHaveLength(5);
-  });
-
-  it("renames a column", async () => {
-    localStorage.setItem("project-manager-demo-session", "active");
+  it("saves a column rename through the backend", async () => {
+    serverAuthenticated = true;
     render(<KanbanBoard />);
     await screen.findByRole("heading", { name: "Tablero Kanban" });
-    const column = getFirstColumn();
+    const column = screen.getAllByTestId(/column-/i)[0];
     const input = within(column).getByLabelText("Nombre de la columna");
     await userEvent.clear(input);
-    await userEvent.type(input, "New Name");
-    expect(input).toHaveValue("New Name");
+    await userEvent.type(input, "Prioridades");
+    fireEvent.blur(input);
+
+    expect(await screen.findByDisplayValue("Prioridades")).toBeVisible();
+    expect(api.renameColumn).toHaveBeenCalledWith(
+      "col-backlog",
+      "Prioridades"
+    );
   });
 
-  it("adds and removes a card", async () => {
-    localStorage.setItem("project-manager-demo-session", "active");
+  it("cancels a column rename with Escape without sending a request", async () => {
+    serverAuthenticated = true;
     render(<KanbanBoard />);
     await screen.findByRole("heading", { name: "Tablero Kanban" });
-    const column = getFirstColumn();
-    const addButton = within(column).getByRole("button", {
-      name: /añadir una tarjeta/i,
-    });
-    await userEvent.click(addButton);
+    const column = screen.getAllByTestId(/column-/i)[0];
+    const input = within(column).getByLabelText("Nombre de la columna");
+    await userEvent.clear(input);
+    await userEvent.type(input, "No guardar");
+    fireEvent.keyDown(input, { key: "Escape" });
 
-    const titleInput = within(column).getByPlaceholderText(/título de la tarjeta/i);
-    await userEvent.type(titleInput, "New card");
-    const detailsInput = within(column).getByPlaceholderText(/detalles/i);
-    await userEvent.type(detailsInput, "Notes");
+    await waitFor(() => expect(input).toHaveValue("Pendiente"));
+    expect(api.renameColumn).not.toHaveBeenCalled();
+  });
 
+  it("creates and deletes cards through the backend", async () => {
+    serverAuthenticated = true;
+    render(<KanbanBoard />);
+    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    const column = screen.getAllByTestId(/column-/i)[0];
     await userEvent.click(
-      within(column).getByRole("button", { name: /añadir tarjeta/i })
+      within(column).getByRole("button", { name: /añadir una tarjeta/i })
+    );
+    await userEvent.type(
+      within(column).getByPlaceholderText("Título de la tarjeta"),
+      "Nueva tarea"
+    );
+    await userEvent.type(
+      within(column).getByPlaceholderText("Detalles"),
+      "Descripción"
+    );
+    await userEvent.click(
+      within(column).getByRole("button", { name: "Añadir tarjeta" })
     );
 
-    expect(within(column).getByText("New card")).toBeInTheDocument();
+    expect(await within(column).findByText("Nueva tarea")).toBeVisible();
+    expect(api.createCard).toHaveBeenCalledWith(
+      "col-backlog",
+      "Nueva tarea",
+      "Descripción"
+    );
 
-    const deleteButton = within(column).getByRole("button", {
-      name: /eliminar new card/i,
-    });
-    await userEvent.click(deleteButton);
+    await userEvent.click(
+      within(column).getByRole("button", { name: "Eliminar Nueva tarea" })
+    );
+    await waitFor(() =>
+      expect(within(column).queryByText("Nueva tarea")).not.toBeInTheDocument()
+    );
+    expect(api.deleteCard).toHaveBeenCalledWith("card-new");
+    expect(await within(column).queryByText("Nueva tarea")).not.toBeInTheDocument();
+  });
 
-    expect(within(column).queryByText("New card")).not.toBeInTheDocument();
+  it("edits a card through the backend", async () => {
+    serverAuthenticated = true;
+    render(<KanbanBoard />);
+    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    const card = screen.getByTestId("card-card-1");
+    await userEvent.click(
+      within(card).getByRole("button", {
+        name: "Editar Definir los objetivos de la hoja de ruta",
+      })
+    );
+    await userEvent.clear(
+      within(card).getByRole("textbox", {
+        name: "Título de Definir los objetivos de la hoja de ruta",
+      })
+    );
+    await userEvent.type(
+      within(card).getByRole("textbox", {
+        name: "Título de Definir los objetivos de la hoja de ruta",
+      }),
+      "Objetivos actualizados"
+    );
+    await userEvent.click(within(card).getByRole("button", { name: "Guardar" }));
+
+    expect(await within(card).findByText("Objetivos actualizados")).toBeVisible();
+    expect(api.updateCard).toHaveBeenCalledWith(
+      "card-1",
+      "Objetivos actualizados",
+      initialData.cards["card-1"].details
+    );
+  });
+
+  it("shows a clear error and keeps an unsaved card form open", async () => {
+    serverAuthenticated = true;
+    vi.mocked(api.createCard).mockRejectedValueOnce(
+      new Error("No se pudo conectar con el servidor.")
+    );
+    render(<KanbanBoard />);
+    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    const column = screen.getAllByTestId(/column-/i)[0];
+    await userEvent.click(
+      within(column).getByRole("button", { name: /añadir una tarjeta/i })
+    );
+    await userEvent.type(
+      within(column).getByPlaceholderText("Título de la tarjeta"),
+      "No guardada"
+    );
+    await userEvent.click(
+      within(column).getByRole("button", { name: "Añadir tarjeta" })
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No se pudo guardar el cambio: No se pudo conectar con el servidor."
+    );
+    expect(
+      within(column).getByPlaceholderText("Título de la tarjeta")
+    ).toHaveValue("No guardada");
+    expect(within(column).queryByText("No guardada")).not.toBeInTheDocument();
   });
 });

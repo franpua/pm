@@ -1,3 +1,6 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
@@ -6,11 +9,22 @@ import type { Card } from "@/lib/kanban";
 type KanbanCardProps = {
   card: Card;
   onDelete: (cardId: string) => void;
+  onUpdate: (cardId: string, title: string, details: string) => Promise<boolean>;
 };
 
-export const KanbanCard = ({ card, onDelete }: KanbanCardProps) => {
+export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
+  const [isEditing, setIsEditing] = useState(false);
+  const [title, setTitle] = useState(card.title);
+  const [details, setDetails] = useState(card.details);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: card.id });
+
+  const handleUpdate = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (await onUpdate(card.id, title, details)) {
+      setIsEditing(false);
+    }
+  };
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -30,24 +44,82 @@ export const KanbanCard = ({ card, onDelete }: KanbanCardProps) => {
       {...listeners}
       data-testid={`card-${card.id}`}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h4 className="font-display text-base font-semibold text-[var(--navy-dark)]">
-            {card.title}
-          </h4>
-          <p className="mt-2 text-sm leading-6 text-[var(--gray-text)]">
-            {card.details}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => onDelete(card.id)}
-          className="rounded-full border border-transparent px-2 py-1 text-xs font-semibold text-[var(--gray-text)] transition hover:border-[var(--stroke)] hover:text-[var(--navy-dark)]"
-          aria-label={`Eliminar ${card.title}`}
+      {isEditing ? (
+        <form
+          onSubmit={(event) => void handleUpdate(event)}
+          className="space-y-3"
+          onPointerDown={(event) => event.stopPropagation()}
         >
-          Eliminar
-        </button>
-      </div>
+          <input
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            aria-label={`Título de ${card.title}`}
+            className="w-full rounded-lg border border-[var(--stroke)] px-3 py-2 text-sm text-[var(--navy-dark)] outline-none focus:border-[var(--primary-blue)]"
+            required
+          />
+          <textarea
+            value={details}
+            onChange={(event) => setDetails(event.target.value)}
+            aria-label={`Detalles de ${card.title}`}
+            rows={3}
+            className="w-full resize-none rounded-lg border border-[var(--stroke)] px-3 py-2 text-sm text-[var(--gray-text)] outline-none focus:border-[var(--primary-blue)]"
+          />
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              className="rounded-full bg-[var(--secondary-purple)] px-3 py-1 text-xs font-semibold text-white"
+            >
+              Guardar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTitle(card.title);
+                setDetails(card.details);
+                setIsEditing(false);
+              }}
+              className="rounded-full border border-[var(--stroke)] px-3 py-1 text-xs font-semibold text-[var(--gray-text)]"
+            >
+              Cancelar
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h4 className="font-display text-base font-semibold text-[var(--navy-dark)]">
+              {card.title}
+            </h4>
+            <p className="mt-2 text-sm leading-6 text-[var(--gray-text)]">
+              {card.details}
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                setTitle(card.title);
+                setDetails(card.details);
+                setIsEditing(true);
+              }}
+              onPointerDown={(event) => event.stopPropagation()}
+              className="rounded-full border border-transparent px-2 py-1 text-xs font-semibold text-[var(--primary-blue)] transition hover:border-[var(--stroke)]"
+              aria-label={`Editar ${card.title}`}
+            >
+              Editar
+            </button>
+            <button
+              type="button"
+              onClick={() => onDelete(card.id)}
+              onPointerDown={(event) => event.stopPropagation()}
+              className="rounded-full border border-transparent px-2 py-1 text-xs font-semibold text-[var(--gray-text)] transition hover:border-[var(--stroke)] hover:text-[var(--navy-dark)]"
+              aria-label={`Eliminar ${card.title}`}
+            >
+              Eliminar
+            </button>
+          </div>
+        </div>
+      )}
     </article>
   );
 };

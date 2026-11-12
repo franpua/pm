@@ -3,23 +3,32 @@
 import { useState, type FormEvent } from "react";
 
 type DemoLoginProps = {
-  onLogin: () => void;
+  onLogin: (username: string, password: string) => Promise<void>;
+  notice?: string;
 };
 
-export const DemoLogin = ({ onLogin }: DemoLoginProps) => {
+export const DemoLogin = ({ onLogin, notice }: DemoLoginProps) => {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-
-    if (username !== "usuario" || password !== "contraseña") {
-      setError("El usuario o la contraseña no son correctos.");
-      return;
+    setError("");
+    setIsSubmitting(true);
+    try {
+      await onLogin(username, password);
+    } catch (loginError) {
+      setError(
+        loginError instanceof Error
+          ? loginError.message
+          : "No se pudo iniciar sesión. Inténtalo de nuevo."
+      );
+    } finally {
+      setIsSubmitting(false);
     }
-
-    onLogin();
   };
 
   return (
@@ -34,6 +43,12 @@ export const DemoLogin = ({ onLogin }: DemoLoginProps) => {
         <p className="mt-3 text-sm leading-6 text-[var(--gray-text)]">
           Introduce tus credenciales para acceder al tablero Kanban.
         </p>
+
+        {notice && (
+          <p role="status" className="mt-4 text-sm font-medium text-amber-800">
+            {notice}
+          </p>
+        )}
 
         <form onSubmit={handleSubmit} className="mt-8 space-y-5">
           <div>
@@ -87,15 +102,16 @@ export const DemoLogin = ({ onLogin }: DemoLoginProps) => {
 
           <button
             type="submit"
+            disabled={isSubmitting}
             className="w-full rounded-full bg-[var(--secondary-purple)] px-5 py-3 text-sm font-semibold text-white transition hover:brightness-110"
           >
-            Entrar
+            {isSubmitting ? "Iniciando sesión..." : "Entrar"}
           </button>
         </form>
 
         <p className="mt-6 rounded-xl bg-[var(--surface)] p-4 text-xs leading-5 text-[var(--gray-text)]">
-          Acceso de demostración local. La sesión se guarda en este navegador;
-          no es un sistema de autenticación seguro.
+          La sesión se valida en el servidor. Esta cuenta es solo para uso local
+          y no está diseñada para producción.
         </p>
       </section>
     </main>

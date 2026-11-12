@@ -6,6 +6,79 @@ const login = async (page: Page) => {
   await page.getByRole("button", { name: "Entrar" }).click();
 };
 
+const dragCardTo = async (
+  page: Page,
+  cardId: string,
+  targetCardId: string,
+  verticalPosition: "top" | "bottom"
+) => {
+  const card = page.getByTestId(`card-${cardId}`);
+  const target = page.getByTestId(`card-${targetCardId}`);
+  await card.scrollIntoViewIfNeeded();
+  await target.scrollIntoViewIfNeeded();
+  const cardBox = await card.boundingBox();
+  const targetBox = await target.boundingBox();
+  if (!cardBox || !targetBox) {
+    throw new Error("Unable to resolve card drag coordinates.");
+  }
+
+  await page.mouse.move(
+    cardBox.x + cardBox.width / 2,
+    cardBox.y + cardBox.height / 2
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    targetBox.x + targetBox.width / 2,
+    verticalPosition === "top"
+      ? targetBox.y + targetBox.height * 0.2
+      : targetBox.y + targetBox.height * 0.8,
+    { steps: 12 }
+  );
+  await page.mouse.up();
+};
+
+const dragCardToEmptyColumn = async (
+  page: Page,
+  cardId: string,
+  columnId: string
+) => {
+  const card = page.getByTestId(`card-${cardId}`);
+  const column = page.getByTestId(`column-${columnId}`);
+  await card.scrollIntoViewIfNeeded();
+  await column.scrollIntoViewIfNeeded();
+  const cardBox = await card.boundingBox();
+  const columnBox = await column.boundingBox();
+  if (!cardBox || !columnBox) {
+    throw new Error("Unable to resolve empty-column drag coordinates.");
+  }
+
+  await page.mouse.move(
+    cardBox.x + cardBox.width / 2,
+    cardBox.y + cardBox.height / 2
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    columnBox.x + columnBox.width / 2,
+    columnBox.y + 120,
+    { steps: 12 }
+  );
+  await page.mouse.up();
+};
+
+const expectColumnCards = async (
+  page: Page,
+  columnId: string,
+  cardIds: string[]
+) => {
+  const cards = page
+    .getByTestId(`column-${columnId}`)
+    .locator('[data-testid^="card-"]');
+  await expect(cards).toHaveCount(cardIds.length);
+  for (const [index, cardId] of cardIds.entries()) {
+    await expect(cards.nth(index)).toHaveAttribute("data-testid", `card-${cardId}`);
+  }
+};
+
 test("requires login and rejects incorrect credentials", async ({ page }) => {
   await page.goto("/");
 
@@ -27,6 +100,10 @@ test("loads the kanban board", async ({ page }) => {
   await login(page);
   await expect(page.locator("html")).toHaveAttribute("lang", "es");
   await expect(page.getByRole("heading", { name: "Tablero Kanban" })).toBeVisible();
+  const sessionCookie = (await page.context().cookies()).find(
+    ({ name }) => name === "pm_session"
+  );
+  expect(sessionCookie?.httpOnly).toBe(true);
   await expect(page.locator('[data-testid^="column-"]')).toHaveCount(5);
   await expect(page.getByLabel("Nombre de la columna").nth(0)).toHaveValue(
     "Pendiente"
@@ -53,25 +130,42 @@ test("serves Next.js JavaScript and CSS assets", async ({ page }) => {
   expect(assetResponses.filter(({ status }) => status >= 400)).toEqual([]);
 });
 
-test("adds a card to a column", async ({ page }) => {
+test("persists card creation, editing, movement, and deletion", async ({ page }) => {
   await page.goto("/");
   await login(page);
   const firstColumn = page.locator('[data-testid^="column-"]').first();
+  const title = `Tarea de prueba ${Date.now()}`;
+  const updatedTitle = `${title} actualizada`;
   await firstColumn.getByRole("button", { name: /añadir una tarjeta/i }).click();
+  await firstColumn.getByPlaceholder("Título de la tarjeta").fill(title);
   await firstColumn
-    .getByPlaceholder("Título de la tarjeta")
-    .fill("Tarjeta de prueba");
-  await firstColumn.getByPlaceholder("Detalles").fill("Añadida mediante Playwright.");
+    .getByPlaceholder("Detalles")
+    .fill("Añadida mediante Playwright.");
   await firstColumn.getByRole("button", { name: /añadir tarjeta/i }).click();
-  await expect(firstColumn.getByText("Tarjeta de prueba")).toBeVisible();
-});
+  await expect(firstColumn.getByText(title)).toBeVisible();
+  await page.reload();
+  await expect(firstColumn.getByText(title)).toBeVisible();
 
-test("moves a card between columns", async ({ page }) => {
-  await page.goto("/");
-  await login(page);
-  const card = page.getByTestId("card-card-1");
+  const card = page.locator('[data-testid^="card-"]').filter({ hasText: title });
+  await card.getByRole("button", { name: `Editar ${title}` }).click();
+  const titleEditor = page.getByRole("textbox", { name: `Título de ${title}` });
+  await titleEditor.fill(updatedTitle);
+  await titleEditor
+    .locator("xpath=ancestor::article")
+    .getByRole("button", { name: "Guardar" })
+    .click();
+  await expect(
+    page.locator('[data-testid^="card-"]').filter({ hasText: updatedTitle })
+  ).toBeVisible();
+  await page.reload();
+
+  const updatedCard = page
+    .locator('[data-testid^="card-"]')
+    .filter({ hasText: updatedTitle });
+  await updatedCard.scrollIntoViewIfNeeded();
   const targetColumn = page.getByTestId("column-col-review");
-  const cardBox = await card.boundingBox();
+  await targetColumn.scrollIntoViewIfNeeded();
+  const cardBox = await updatedCard.boundingBox();
   const columnBox = await targetColumn.boundingBox();
   if (!cardBox || !columnBox) {
     throw new Error("Unable to resolve drag coordinates.");
@@ -84,11 +178,148 @@ test("moves a card between columns", async ({ page }) => {
   await page.mouse.down();
   await page.mouse.move(
     columnBox.x + columnBox.width / 2,
-    columnBox.y + 120,
+    columnBox.y + 100,
     { steps: 12 }
   );
   await page.mouse.up();
-  await expect(targetColumn.getByTestId("card-card-1")).toBeVisible();
+  await expect(targetColumn.getByText(updatedTitle)).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByTestId("column-col-review").getByText(updatedTitle)
+  ).toBeVisible();
+  const movedCard = page
+    .locator('[data-testid^="card-"]')
+    .filter({ hasText: updatedTitle });
+  await movedCard.getByRole("button", { name: `Eliminar ${updatedTitle}` }).click();
+  await expect(movedCard).toHaveCount(0);
+});
+
+test("reorders cards vertically and inserts between cards in another column", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1600, height: 1200 });
+  await page.goto("/");
+  await login(page);
+
+  await dragCardTo(page, "card-1", "card-2", "bottom");
+  await expect(
+    page.getByTestId("column-col-backlog").locator('[data-testid^="card-"]').nth(0)
+  ).toHaveAttribute("data-testid", "card-card-2");
+  await expect(
+    page.getByTestId("column-col-backlog").locator('[data-testid^="card-"]').nth(1)
+  ).toHaveAttribute("data-testid", "card-card-1");
+
+  await dragCardTo(page, "card-3", "card-1", "bottom");
+  const backlogCards = page
+    .getByTestId("column-col-backlog")
+    .locator('[data-testid^="card-"]');
+  await expect(backlogCards.nth(0)).toHaveAttribute("data-testid", "card-card-2");
+  await expect(backlogCards.nth(1)).toHaveAttribute("data-testid", "card-card-1");
+  await expect(backlogCards.nth(2)).toHaveAttribute("data-testid", "card-card-3");
+
+  await dragCardTo(page, "card-1", "card-2", "top");
+  await expect(backlogCards.nth(0)).toHaveAttribute("data-testid", "card-card-1");
+  await expect(backlogCards.nth(1)).toHaveAttribute("data-testid", "card-card-2");
+  await page.reload();
+  const persistedBacklogCards = page
+    .getByTestId("column-col-backlog")
+    .locator('[data-testid^="card-"]');
+  await expect(persistedBacklogCards.nth(0)).toHaveAttribute(
+    "data-testid",
+    "card-card-1"
+  );
+  await expect(persistedBacklogCards.nth(1)).toHaveAttribute(
+    "data-testid",
+    "card-card-2"
+  );
+  await expect(persistedBacklogCards.nth(2)).toHaveAttribute(
+    "data-testid",
+    "card-card-3"
+  );
+
+  await dragCardToEmptyColumn(page, "card-3", "col-discovery");
+  await expectColumnCards(page, "col-backlog", ["card-1", "card-2"]);
+  await expectColumnCards(page, "col-discovery", ["card-3"]);
+  await dragCardTo(page, "card-1", "card-2", "bottom");
+  await expectColumnCards(page, "col-backlog", ["card-2", "card-1"]);
+  await expectColumnCards(page, "col-discovery", ["card-3"]);
+  await expectColumnCards(page, "col-progress", ["card-4", "card-5"]);
+  await expectColumnCards(page, "col-done", ["card-7", "card-8"]);
+});
+
+test("keeps all cards when repeatedly moving them between columns", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1600, height: 1200 });
+  await page.goto("/");
+  await login(page);
+
+  await dragCardTo(page, "card-1", "card-7", "bottom");
+  await expectColumnCards(page, "col-backlog", ["card-2"]);
+  await expectColumnCards(page, "col-done", ["card-7", "card-1", "card-8"]);
+
+  await dragCardTo(page, "card-3", "card-5", "bottom");
+  await expectColumnCards(page, "col-discovery", []);
+  await expectColumnCards(page, "col-progress", [
+    "card-4",
+    "card-5",
+    "card-3",
+  ]);
+
+  await dragCardTo(page, "card-2", "card-4", "top");
+  await expectColumnCards(page, "col-backlog", []);
+  await expectColumnCards(page, "col-progress", [
+    "card-2",
+    "card-4",
+    "card-5",
+    "card-3",
+  ]);
+
+  const boardCards = page.locator('[data-testid^="card-"]');
+  await expect(boardCards).toHaveCount(8);
+  await page.reload();
+  await expectColumnCards(page, "col-backlog", []);
+  await expectColumnCards(page, "col-discovery", []);
+  await expectColumnCards(page, "col-progress", [
+    "card-2",
+    "card-4",
+    "card-5",
+    "card-3",
+  ]);
+  await expectColumnCards(page, "col-review", ["card-6"]);
+  await expectColumnCards(page, "col-done", ["card-7", "card-1", "card-8"]);
+  await expect(page.locator('[data-testid^="card-"]')).toHaveCount(8);
+
+  await dragCardToEmptyColumn(page, "card-2", "col-backlog");
+  await expectColumnCards(page, "col-backlog", ["card-2"]);
+  await dragCardToEmptyColumn(page, "card-3", "col-discovery");
+  await expectColumnCards(page, "col-discovery", ["card-3"]);
+  await dragCardTo(page, "card-1", "card-2", "bottom");
+  await expectColumnCards(page, "col-backlog", ["card-2", "card-1"]);
+  await expectColumnCards(page, "col-discovery", ["card-3"]);
+  await expectColumnCards(page, "col-progress", ["card-4", "card-5"]);
+  await expectColumnCards(page, "col-review", ["card-6"]);
+  await expectColumnCards(page, "col-done", ["card-7", "card-8"]);
+});
+
+test("persists and restores a renamed column", async ({ page }) => {
+  await page.goto("/");
+  await login(page);
+  const titleInput = page.getByLabel("Nombre de la columna").first();
+  const originalTitle = await titleInput.inputValue();
+  const temporaryTitle = `Columna de prueba ${Date.now()}`;
+  await titleInput.fill(temporaryTitle);
+  await titleInput.press("Enter");
+  await expect(titleInput).toHaveValue(temporaryTitle);
+  await page.reload();
+  await expect(page.getByLabel("Nombre de la columna").first()).toHaveValue(
+    temporaryTitle
+  );
+  await page.getByLabel("Nombre de la columna").first().fill(originalTitle);
+  await page.getByLabel("Nombre de la columna").first().press("Enter");
+  await expect(page.getByLabel("Nombre de la columna").first()).toHaveValue(
+    originalTitle
+  );
 });
 
 test("logs out and keeps the board hidden after reload", async ({ page }) => {

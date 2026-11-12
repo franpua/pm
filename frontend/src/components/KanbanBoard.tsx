@@ -1,26 +1,39 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DndContext,
   DragOverlay,
   PointerSensor,
   useSensor,
   useSensors,
-  closestCorners,
+  pointerWithin,
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { KanbanColumn } from "@/components/KanbanColumn";
 import { KanbanCardPreview } from "@/components/KanbanCardPreview";
 import { DemoLogin } from "@/components/DemoLogin";
-import { setDemoSession, useDemoSession } from "@/lib/demo-session";
-import { createId, initialData, moveCard, type BoardData } from "@/lib/kanban";
+import { ApiError, api } from "@/lib/api";
+import type { BoardData } from "@/lib/kanban";
+
+type SessionState = "checking" | "signed-out" | "signed-in" | "error";
+
+const getErrorMessage = (error: unknown) =>
+  error instanceof Error
+    ? error.message
+    : "No se pudo completar la operación. Inténtalo de nuevo.";
 
 export const KanbanBoard = () => {
-  const [board, setBoard] = useState<BoardData>(() => initialData);
+  const [board, setBoard] = useState<BoardData | null>(null);
+  const [username, setUsername] = useState("");
+  const [sessionState, setSessionState] = useState<SessionState>("checking");
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
-  const isAuthenticated = useDemoSession();
+  const [errorMessage, setErrorMessage] = useState("");
+  const [authNotice, setAuthNotice] = useState("");
+  const [pendingMutations, setPendingMutations] = useState(0);
+  const [retryCount, setRetryCount] = useState(0);
+  const mutationQueue = useRef<Promise<void>>(Promise.resolve());
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -28,83 +41,219 @@ export const KanbanBoard = () => {
     })
   );
 
-  const cardsById = useMemo(() => board.cards, [board.cards]);
+  useEffect(() => {
+    let cancelled = false;
+    setSessionState("checking");
+    setErrorMessage("");
+
+    const loadSession = async () => {
+      try {
+        const user = await api.currentUser();
+        const loadedBoard = await api.getBoard();
+        if (cancelled) {
+          return;
+        }
+        setUsername(user.username);
+        setBoard(loadedBoard);
+        setSessionState("signed-in");
+      } catch (error) {
+        if (cancelled) {
+          return;
+        }
+        if (error instanceof ApiError && error.status === 401) {
+          setBoard(null);
+          setUsername("");
+          setSessionState("signed-out");
+          return;
+        }
+        setErrorMessage(getErrorMessage(error));
+        setSessionState("error");
+      }
+    };
+
+    void loadSession();
+    return () => {
+      cancelled = true;
+    };
+  }, [retryCount]);
+
+  const cardsById = useMemo(() => board?.cards ?? {}, [board?.cards]);
+  const activeCard = activeCardId ? cardsById[activeCardId] : null;
+
+  const handleLogin = async (user: string, password: string) => {
+    const session = await api.login(user, password);
+    const loadedBoard = await api.getBoard();
+    setUsername(session.username);
+    setBoard(loadedBoard);
+    setErrorMessage("");
+    setAuthNotice("");
+    setSessionState("signed-in");
+  };
+
+  const runMutation = async (
+    operation: () => Promise<BoardData>
+  ): Promise<boolean> => {
+    setErrorMessage("");
+    setPendingMutations((count) => count + 1);
+    const result = mutationQueue.current.then(operation);
+    mutationQueue.current = result.then(
+      () => undefined,
+      () => undefined
+    );
+
+    try {
+      setBoard(await result);
+      return true;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        setBoard(null);
+        setUsername("");
+        setSessionState("signed-out");
+        setAuthNotice("La sesión ha expirado. Inicia sesión de nuevo.");
+        setErrorMessage("");
+        return false;
+      }
+      setErrorMessage(getErrorMessage(error));
+      return false;
+    } finally {
+      setPendingMutations((count) => count - 1);
+    }
+  };
+
+  const handleLogout = async () => {
+    setErrorMessage("");
+    try {
+      await api.logout();
+      setBoard(null);
+      setUsername("");
+      setSessionState("signed-out");
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error));
+    }
+  };
 
   const handleDragStart = (event: DragStartEvent) => {
-    setActiveCardId(event.active.id as string);
+    setActiveCardId(String(event.active.id));
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     setActiveCardId(null);
-
-    if (!over || active.id === over.id) {
+    if (!over || !board || active.id === over.id) {
       return;
     }
 
-    setBoard((prev) => ({
-      ...prev,
-      columns: moveCard(prev.columns, active.id as string, over.id as string),
-    }));
+    const activeId = String(active.id);
+    const overId = String(over.id);
+    const sourceColumn = board.columns.find((column) =>
+      column.cardIds.includes(activeId)
+    );
+    const targetColumn = board.columns.find(
+      (column) =>
+        column.id === overId || column.cardIds.includes(overId)
+    );
+    if (!sourceColumn || !targetColumn) {
+      return;
+    }
+
+    const currentPosition = sourceColumn.cardIds.indexOf(activeId);
+    const targetCardIds = targetColumn.cardIds.filter(
+      (cardId) => cardId !== activeId
+    );
+    const overIndex = targetCardIds.indexOf(overId);
+    const initialRect = active.rect.current.initial;
+    const activeCenterY = initialRect
+      ? initialRect.top + event.delta.y + initialRect.height / 2
+      : active.rect.current.translated
+        ? active.rect.current.translated.top +
+          active.rect.current.translated.height / 2
+        : null;
+    const pointerY =
+      event.activatorEvent instanceof MouseEvent
+        ? event.activatorEvent.clientY + event.delta.y
+        : activeCenterY;
+    const shouldInsertAfter =
+      overId !== targetColumn.id &&
+      pointerY !== null &&
+      pointerY > over.rect.top + over.rect.height / 2;
+    const position =
+      overId === targetColumn.id || overIndex < 0
+        ? targetCardIds.length
+        : overIndex + Number(shouldInsertAfter);
+    if (
+      sourceColumn.id === targetColumn.id &&
+      currentPosition === position
+    ) {
+      return;
+    }
+
+    void runMutation(() => api.moveCard(activeId, targetColumn.id, position));
   };
 
   const handleRenameColumn = (columnId: string, title: string) => {
-    setBoard((prev) => ({
-      ...prev,
-      columns: prev.columns.map((column) =>
-        column.id === columnId ? { ...column, title } : column
-      ),
-    }));
+    if (!title.trim()) {
+      setErrorMessage("El nombre de la columna no puede estar vacío.");
+      return Promise.resolve(false);
+    }
+    return runMutation(() => api.renameColumn(columnId, title.trim()));
   };
 
-  const handleAddCard = (columnId: string, title: string, details: string) => {
-    const id = createId("card");
-    setBoard((prev) => ({
-      ...prev,
-      cards: {
-        ...prev.cards,
-        [id]: { id, title, details: details || "Sin detalles todavía." },
-      },
-      columns: prev.columns.map((column) =>
-        column.id === columnId
-          ? { ...column, cardIds: [...column.cardIds, id] }
-          : column
-      ),
-    }));
+  const handleAddCard = (
+    columnId: string,
+    title: string,
+    details: string
+  ) =>
+    runMutation(() =>
+      api.createCard(columnId, title, details || "Sin detalles todavía.")
+    );
+
+  const handleUpdateCard = (
+    cardId: string,
+    title: string,
+    details: string
+  ) => {
+    if (!title.trim()) {
+      setErrorMessage("El título de la tarjeta no puede estar vacío.");
+      return Promise.resolve(false);
+    }
+    return runMutation(() =>
+      api.updateCard(cardId, title.trim(), details.trim())
+    );
   };
 
-  const handleDeleteCard = (columnId: string, cardId: string) => {
-    setBoard((prev) => {
-      return {
-        ...prev,
-        cards: Object.fromEntries(
-          Object.entries(prev.cards).filter(([id]) => id !== cardId)
-        ),
-        columns: prev.columns.map((column) =>
-          column.id === columnId
-            ? {
-                ...column,
-                cardIds: column.cardIds.filter((id) => id !== cardId),
-              }
-            : column
-        ),
-      };
-    });
+  const handleDeleteCard = (cardId: string) => {
+    return runMutation(() => api.deleteCard(cardId));
   };
 
-  const activeCard = activeCardId ? cardsById[activeCardId] : null;
+  if (sessionState === "checking") {
+    return (
+      <main className="flex min-h-screen items-center justify-center px-6">
+        <p role="status" className="text-sm font-medium text-[var(--gray-text)]">
+          Comprobando la sesión...
+        </p>
+      </main>
+    );
+  }
 
-  const handleLogin = () => {
-    setDemoSession(true);
-  };
+  if (sessionState === "error") {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center gap-4 px-6">
+        <p role="alert" className="text-sm font-medium text-red-700">
+          No se pudo cargar la sesión: {errorMessage}
+        </p>
+        <button
+          type="button"
+          onClick={() => setRetryCount((count) => count + 1)}
+          className="rounded-full bg-[var(--secondary-purple)] px-5 py-3 text-sm font-semibold text-white"
+        >
+          Reintentar
+        </button>
+      </main>
+    );
+  }
 
-  const handleLogout = () => {
-    setDemoSession(false);
-    setBoard(initialData);
-  };
-
-  if (!isAuthenticated) {
-    return <DemoLogin onLogin={handleLogin} />;
+  if (sessionState === "signed-out" || !board) {
+    return <DemoLogin onLogin={handleLogin} notice={authNotice} />;
   }
 
   return (
@@ -138,11 +287,14 @@ export const KanbanBoard = () => {
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-[var(--gray-text)]">
-              Sesión iniciada como <span className="font-semibold text-[var(--navy-dark)]">usuario</span>
+              Sesión iniciada como{" "}
+              <span className="font-semibold text-[var(--navy-dark)]">
+                {username}
+              </span>
             </p>
             <button
               type="button"
-              onClick={handleLogout}
+              onClick={() => void handleLogout()}
               className="rounded-full border border-[var(--stroke)] px-4 py-2 text-sm font-semibold text-[var(--gray-text)] transition hover:border-[var(--primary-blue)] hover:text-[var(--navy-dark)]"
             >
               Cerrar sesión
@@ -161,9 +313,20 @@ export const KanbanBoard = () => {
           </div>
         </header>
 
+        {errorMessage && (
+          <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+            No se pudo guardar el cambio: {errorMessage}
+          </p>
+        )}
+        {pendingMutations > 0 && (
+          <p role="status" className="text-sm text-[var(--gray-text)]">
+            Guardando cambios...
+          </p>
+        )}
+
         <DndContext
           sensors={sensors}
-          collisionDetection={closestCorners}
+          collisionDetection={pointerWithin}
           onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
         >
@@ -176,6 +339,7 @@ export const KanbanBoard = () => {
                 onRename={handleRenameColumn}
                 onAddCard={handleAddCard}
                 onDeleteCard={handleDeleteCard}
+                onUpdateCard={handleUpdateCard}
               />
             ))}
           </section>
