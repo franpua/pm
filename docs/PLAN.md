@@ -99,6 +99,8 @@ El trabajo de cada parte se considera terminado solo al satisfacer sus criterios
 
 **Criterios de éxito:** todas las interacciones del tablero se reflejan en SQLite y reaparecen tras recargar; la experiencia de login usa la sesión del backend y el frontend informa claramente de fallos.
 
+**Decisiones de interacción y verificación del arrastre:** el destino de una tarjeta se determina por la zona que contiene el puntero (`pointerWithin`); no se usa una tarjeta cercana como destino si el puntero no está sobre un elemento arrastrable o una columna. Al soltar sobre una tarjeta, se inserta antes o después según la mitad de la tarjeta en la que cae el puntero; al soltar en el área vacía de una columna, se añade al final. Las pruebas Playwright verifican el reordenamiento vertical, movimientos repetidos entre columnas y columnas vacías, la conservación de todas las tarjetas y el orden tras recargar.
+
 ## Parte 8: Conectividad básica con OpenRouter
 
 - [ ] Implementar un cliente de backend para OpenRouter que lea `OPENROUTER_API_KEY` del entorno y use `openai/gpt-oss-120b:free`.
