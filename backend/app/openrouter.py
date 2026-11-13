@@ -1,13 +1,14 @@
 import json
 import os
 from collections.abc import Sequence
+
 import httpx
 
 from app.database import BoardData
 from app.schemas import ChatMessage
 
 OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions"
-OPENROUTER_MODEL = "openai/gpt-oss-120b:free"
+OPENROUTER_MODEL = "openrouter/free"
 CHAT_SYSTEM_PROMPT = """Eres el asistente de un tablero Kanban. Responde en español y devuelve exclusivamente un objeto JSON con las claves "reply" (texto breve para el usuario) y "actions" (una lista, vacía si no hay cambios).
 Cada acción debe ser exactamente una de estas formas:
 {"type":"create_card","column_id":"ID de columna existente","title":"Título","details":"Descripción"}

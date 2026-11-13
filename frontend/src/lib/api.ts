@@ -1,5 +1,15 @@
 import type { BoardData } from "@/lib/kanban";
 
+export type ChatMessage = {
+  role: "user" | "assistant";
+  content: string;
+};
+
+export type ChatResponse = {
+  reply: string;
+  board: BoardData;
+};
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -80,5 +90,10 @@ export const api = {
     request<BoardData>(
       `/api/cards/${encodeURIComponent(cardId)}/position`,
       jsonRequest("PUT", { column_id: columnId, position })
+    ),
+  chat: (message: string, history: ChatMessage[]) =>
+    request<ChatResponse>(
+      "/api/chat",
+      jsonRequest("POST", { message, history: history.slice(-20) })
     ),
 };

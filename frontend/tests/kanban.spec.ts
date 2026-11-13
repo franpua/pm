@@ -334,3 +334,86 @@ test("logs out and keeps the board hidden after reload", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
   await expect(page.locator('[data-testid^="column-"]')).toHaveCount(0);
 });
+
+test("sends chat messages, applies the returned board, and keeps context", async ({
+  page,
+}) => {
+  let boardSnapshot: {
+    columns: { id: string; title: string; cardIds: string[] }[];
+    cards: Record<string, { id: string; title: string; details: string }>;
+  } | null = null;
+  const chatRequests: { message: string; history: unknown[] }[] = [];
+
+  await page.route("**/api/board", async (route) => {
+    if (boardSnapshot) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(boardSnapshot),
+      });
+      return;
+    }
+    await route.continue();
+  });
+  await page.route("**/api/chat", async (route) => {
+    const request = route.request().postDataJSON() as {
+      message: string;
+      history: unknown[];
+    };
+    chatRequests.push(request);
+    if (!boardSnapshot) {
+      const response = await page.request.get("/api/board");
+      if (!response.ok()) {
+        throw new Error("Unable to load the board for the chat mock.");
+      }
+      boardSnapshot = (await response.json()) as typeof boardSnapshot;
+    }
+
+    let reply: string;
+    if (request.message === "Crea una tarea desde el chat") {
+      const cardId = "card-from-chat";
+      boardSnapshot.cards[cardId] = {
+        id: cardId,
+        title: "Tarea creada desde el chat",
+        details: "Persistida por la respuesta simulada.",
+      };
+      boardSnapshot.columns[0].cardIds.push(cardId);
+      reply = "He creado la tarea.";
+    } else {
+      reply = "No hacen falta más cambios.";
+    }
+
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ reply, board: boardSnapshot }),
+    });
+  });
+
+  await page.goto("/");
+  await login(page);
+  const chat = page.getByRole("complementary", { name: "Chat con IA" });
+  await expect(chat).toBeVisible();
+  const input = chat.getByRole("textbox", { name: "Tu mensaje" });
+  await input.fill("Crea una tarea desde el chat");
+  await chat.getByRole("button", { name: "Enviar mensaje" }).click();
+
+  await expect(chat.getByText("He creado la tarea.")).toBeVisible();
+  await expect(page.getByText("Tarea creada desde el chat")).toBeVisible();
+  await expect(input).toHaveValue("");
+
+  await input.fill("¿Qué acabas de hacer?");
+  await input.press("Enter");
+  await expect(chat.getByText("No hacen falta más cambios.")).toBeVisible();
+  expect(chatRequests).toEqual([
+    { message: "Crea una tarea desde el chat", history: [] },
+    {
+      message: "¿Qué acabas de hacer?",
+      history: [
+        { role: "user", content: "Crea una tarea desde el chat" },
+        { role: "assistant", content: "He creado la tarea." },
+      ],
+    },
+  ]);
+  await expect(page.getByText("Tarea creada desde el chat")).toBeVisible();
+});

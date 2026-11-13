@@ -89,6 +89,18 @@ describe("KanbanBoard", () => {
       return cloneBoard();
     });
     vi.spyOn(api, "moveCard").mockResolvedValue(cloneBoard());
+    vi.spyOn(api, "chat").mockImplementation(async (message, history) => {
+      if (message === "Actualiza objetivos") {
+        serverBoard.cards["card-1"].title = "Objetivos desde el chat";
+      }
+      return {
+        reply:
+          history.length > 0
+            ? "He tenido en cuenta el contexto anterior."
+            : "He actualizado el tablero.",
+        board: cloneBoard(),
+      };
+    });
   });
 
   it("uses the backend to reject invalid credentials", async () => {
@@ -225,6 +237,97 @@ describe("KanbanBoard", () => {
       "Objetivos actualizados",
       initialData.cards["card-1"].details
     );
+  });
+
+  it("keeps the chat visible and applies the returned board after a reply", async () => {
+    serverAuthenticated = true;
+    render(<KanbanBoard />);
+    await screen.findByRole("heading", { name: "Tablero Kanban" });
+
+    expect(screen.getByRole("complementary", { name: "Chat con IA" })).toBeVisible();
+    const input = screen.getByRole("textbox", { name: "Tu mensaje" });
+    await userEvent.type(input, "Actualiza objetivos");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Enviar mensaje" })
+    );
+
+    expect(await screen.findByText("He actualizado el tablero.")).toBeVisible();
+    expect(screen.getByText("Objetivos desde el chat")).toBeVisible();
+    expect(input).toHaveValue("");
+    expect(api.chat).toHaveBeenCalledWith("Actualiza objetivos", []);
+
+    await userEvent.type(input, "¿Qué contexto tienes?");
+    await userEvent.keyboard("{Enter}");
+
+    expect(
+      await screen.findByText("He tenido en cuenta el contexto anterior.")
+    ).toBeVisible();
+    expect(api.chat).toHaveBeenLastCalledWith("¿Qué contexto tienes?", [
+      { role: "user", content: "Actualiza objetivos" },
+      { role: "assistant", content: "He actualizado el tablero." },
+    ]);
+  });
+
+  it("shows a recoverable chat error and keeps the draft for retry", async () => {
+    serverAuthenticated = true;
+    vi.mocked(api.chat)
+      .mockRejectedValueOnce(new Error("OpenRouter no disponible."))
+      .mockResolvedValueOnce({
+        reply: "Ya está disponible.",
+        board: cloneBoard(),
+      });
+    render(<KanbanBoard />);
+    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    const input = screen.getByRole("textbox", { name: "Tu mensaje" });
+    await userEvent.type(input, "Intenta otra vez");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Enviar mensaje" })
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "OpenRouter no disponible."
+    );
+    expect(input).toHaveValue("Intenta otra vez");
+    expect(
+      screen.getByRole("log", { name: "Conversación con el asistente" })
+    ).not.toHaveTextContent("Intenta otra vez");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Enviar mensaje" })
+    );
+
+    expect(await screen.findByText("Ya está disponible.")).toBeVisible();
+    expect(input).toHaveValue("");
+    expect(api.chat).toHaveBeenCalledTimes(2);
+  });
+
+  it("announces the waiting state and prevents duplicate submissions", async () => {
+    serverAuthenticated = true;
+    let resolveChat!: (response: {
+      reply: string;
+      board: BoardData;
+    }) => void;
+    vi.mocked(api.chat).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveChat = resolve;
+      })
+    );
+    render(<KanbanBoard />);
+    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    const input = screen.getByRole("textbox", { name: "Tu mensaje" });
+    const button = screen.getByRole("button", { name: "Enviar mensaje" });
+    await userEvent.type(input, "Espera la respuesta");
+    await userEvent.click(button);
+
+    expect(
+      await screen.findByText("El asistente está preparando una respuesta...")
+    ).toBeVisible();
+    expect(button).toBeDisabled();
+    expect(input).toBeDisabled();
+    resolveChat({ reply: "Respuesta lista.", board: cloneBoard() });
+
+    expect(await screen.findByText("Respuesta lista.")).toBeVisible();
+    expect(api.chat).toHaveBeenCalledTimes(1);
   });
 
   it("shows a clear error and keeps an unsaved card form open", async () => {

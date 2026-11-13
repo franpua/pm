@@ -13,8 +13,10 @@ import {
 } from "@dnd-kit/core";
 import { KanbanColumn } from "@/components/KanbanColumn";
 import { KanbanCardPreview } from "@/components/KanbanCardPreview";
+import { ChatPanel } from "@/components/ChatPanel";
 import { DemoLogin } from "@/components/DemoLogin";
 import { ApiError, api } from "@/lib/api";
+import type { ChatMessage } from "@/lib/api";
 import type { BoardData } from "@/lib/kanban";
 
 type SessionState = "checking" | "signed-out" | "signed-in" | "error";
@@ -225,6 +227,35 @@ export const KanbanBoard = () => {
     return runMutation(() => api.deleteCard(cardId));
   };
 
+  const handleChat = async (message: string, history: ChatMessage[]) => {
+    setErrorMessage("");
+    setPendingMutations((count) => count + 1);
+    const result = mutationQueue.current.then(async () => {
+      const response = await api.chat(message, history);
+      setBoard(response.board);
+      return response.reply;
+    });
+    mutationQueue.current = result.then(
+      () => undefined,
+      () => undefined
+    );
+
+    try {
+      return await result;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        setBoard(null);
+        setUsername("");
+        setSessionState("signed-out");
+        setAuthNotice("La sesión ha expirado. Inicia sesión de nuevo.");
+        throw new Error("La sesión ha expirado. Inicia sesión de nuevo.");
+      }
+      throw error;
+    } finally {
+      setPendingMutations((count) => count - 1);
+    }
+  };
+
   if (sessionState === "checking") {
     return (
       <main className="flex min-h-screen items-center justify-center px-6">
@@ -324,33 +355,38 @@ export const KanbanBoard = () => {
           </p>
         )}
 
-        <DndContext
-          sensors={sensors}
-          collisionDetection={pointerWithin}
-          onDragStart={handleDragStart}
-          onDragEnd={handleDragEnd}
-        >
-          <section className="grid gap-6 lg:grid-cols-5">
-            {board.columns.map((column) => (
-              <KanbanColumn
-                key={column.id}
-                column={column}
-                cards={column.cardIds.map((cardId) => board.cards[cardId])}
-                onRename={handleRenameColumn}
-                onAddCard={handleAddCard}
-                onDeleteCard={handleDeleteCard}
-                onUpdateCard={handleUpdateCard}
-              />
-            ))}
-          </section>
-          <DragOverlay>
-            {activeCard ? (
-              <div className="w-[260px]">
-                <KanbanCardPreview card={activeCard} />
-              </div>
-            ) : null}
-          </DragOverlay>
-        </DndContext>
+        <div className="grid items-start gap-6 2xl:grid-cols-[minmax(0,1fr)_340px]">
+          <DndContext
+            sensors={sensors}
+            collisionDetection={pointerWithin}
+            onDragStart={handleDragStart}
+            onDragEnd={handleDragEnd}
+          >
+            <section className="grid gap-6 lg:grid-cols-5">
+              {board.columns.map((column) => (
+                <KanbanColumn
+                  key={column.id}
+                  column={column}
+                  cards={column.cardIds.map((cardId) => board.cards[cardId])}
+                  onRename={handleRenameColumn}
+                  onAddCard={handleAddCard}
+                  onDeleteCard={handleDeleteCard}
+                  onUpdateCard={handleUpdateCard}
+                />
+              ))}
+            </section>
+            <DragOverlay>
+              {activeCard ? (
+                <div className="w-[260px]">
+                  <KanbanCardPreview card={activeCard} />
+                </div>
+              ) : null}
+            </DragOverlay>
+          </DndContext>
+          <div className="2xl:sticky 2xl:top-6">
+            <ChatPanel onSend={handleChat} />
+          </div>
+        </div>
       </main>
     </div>
   );

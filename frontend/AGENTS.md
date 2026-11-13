@@ -7,7 +7,8 @@ El frontend es una aplicación Next.js con App Router y TypeScript. La ruta `src
 ## Organización
 
 - `src/app/`: página, layout, metadatos y estilos globales.
-- `src/components/KanbanBoard.tsx`: estado del tablero y coordinación de arrastrar y soltar con `@dnd-kit`.
+- `src/components/KanbanBoard.tsx`: estado del tablero, coordinación de arrastrar y soltar con `@dnd-kit` e integración del chat con el backend.
+- `src/components/ChatPanel.tsx`: panel de conversación accesible, historial temporal, estado de envío y errores recuperables.
 - `src/components/KanbanColumn.tsx`: columna editable, destino de tarjetas y formulario para añadirlas.
 - `src/components/KanbanCard.tsx` y `KanbanCardPreview.tsx`: tarjeta ordenable y vista durante el arrastre.
 - `src/components/NewCardForm.tsx`: formulario de creación de tarjetas.

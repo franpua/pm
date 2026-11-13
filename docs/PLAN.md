@@ -6,7 +6,7 @@
 - Credenciales de demostración acordadas: `usuario` / `contraseña`. La autenticación es solo para el MVP local, no para producción.
 - Frontend Next.js exportado como archivos estáticos; FastAPI sirve esos archivos en `/` y expone la API bajo `/api`.
 - Un contenedor Docker, con SQLite persistida fuera del ciclo de vida del contenedor mediante un volumen local.
-- OpenRouter con el modelo `openai/gpt-oss-120b:free`. La clave se lee desde `.env` en ejecución y no se incluye en la imagen ni en el repositorio.
+- OpenRouter con selección de modelos gratuitos disponibles. La clave se lee desde `.env` en ejecución y no se incluye en la imagen ni en el repositorio.
 - Mantener las cinco columnas iniciales; el usuario puede cambiar sus nombres, pero no añadir ni eliminar columnas en este MVP.
 - Las pruebas de IA deben ser repetibles sin red ni credenciales mediante respuestas simuladas. Las pruebas reales contra OpenRouter serán una comprobación manual opcional.
 
@@ -128,13 +128,17 @@ El trabajo de cada parte se considera terminado solo al satisfacer sus criterios
 
 ## Parte 10: Widget de chat y aceptación integral
 
-- [ ] Añadir un panel lateral de chat coherente con la interfaz y accesible por teclado.
-- [ ] Permitir enviar mensajes, ver el historial de la sesión, el estado de espera y errores recuperables.
-- [ ] Mostrar la respuesta del asistente y actualizar el tablero automáticamente cuando la API devuelva cambios validados.
-- [ ] Mantener visibles los cambios del tablero y el chat después de respuestas satisfactorias; no duplicar ni descartar cambios al refrescar el estado.
-- [ ] Ejecutar pruebas de extremo a extremo del flujo login → tablero → chat → actualización del tablero, además de las suites unitarias y de compilación.
-- [ ] Verificar el inicio/parada mediante los scripts y una última prueba de persistencia reiniciando el contenedor.
+- [x] Añadir un panel lateral de chat coherente con la interfaz y accesible por teclado.
+- [x] Permitir enviar mensajes, ver el historial de la sesión, el estado de espera y errores recuperables.
+- [x] Mostrar la respuesta del asistente y actualizar el tablero automáticamente cuando la API devuelva cambios validados.
+- [x] Mantener visibles los cambios del tablero y el chat después de respuestas satisfactorias; no duplicar ni descartar cambios al refrescar el estado.
+- [x] Ejecutar pruebas de extremo a extremo del flujo login → tablero → chat → actualización del tablero, además de las suites unitarias y de compilación.
+- [x] Verificar el inicio/parada mediante los scripts y una última prueba de persistencia reiniciando el contenedor.
 
 **Pruebas:** pruebas unitarias de componentes y del contrato cliente/API; Playwright con API/LLM simulados para chat, actualización y errores; revisión manual local opcional con OpenRouter real.
 
 **Criterios de éxito:** una solicitud de chat puede producir una respuesta sin cambios o actualizar el tablero automáticamente; login, persistencia, servicio estático, API y scripts funcionan juntos; las pruebas automatizadas no requieren credenciales reales ni red externa.
+
+**Interacción implementada:** el panel conserva en memoria el historial de la conversación mientras permanece abierta la sesión autenticada; envía como contexto hasta los últimos 20 mensajes. Enter envía y Shift+Enter agrega una línea. Los errores conservan el borrador para reintentar. El historial y el tablero desaparecen de la interfaz al cerrar sesión.
+
+**Ajuste de proveedor:** el slug `openai/gpt-oss-120b:free` dejó de estar disponible gratuitamente (OpenRouter respondió HTTP 404). Se usa `openrouter/free`, verificado con HTTP 200 y salida JSON compatible con el contrato, para conservar el requisito de no usar modelos de pago.
