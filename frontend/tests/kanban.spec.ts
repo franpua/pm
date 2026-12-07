@@ -338,10 +338,11 @@ test("logs out and keeps the board hidden after reload", async ({ page }) => {
 test("sends chat messages, applies the returned board, and keeps context", async ({
   page,
 }) => {
-  let boardSnapshot: {
+  type BoardSnapshot = {
     columns: { id: string; title: string; cardIds: string[] }[];
     cards: Record<string, { id: string; title: string; details: string }>;
-  } | null = null;
+  };
+  let boardSnapshot: BoardSnapshot | null = null;
   const chatRequests: { message: string; history: unknown[] }[] = [];
 
   await page.route("**/api/board", async (route) => {
@@ -366,7 +367,7 @@ test("sends chat messages, applies the returned board, and keeps context", async
       if (!response.ok()) {
         throw new Error("Unable to load the board for the chat mock.");
       }
-      boardSnapshot = (await response.json()) as typeof boardSnapshot;
+      boardSnapshot = (await response.json()) as BoardSnapshot;
     }
 
     let reply: string;
@@ -416,4 +417,39 @@ test("sends chat messages, applies the returned board, and keeps context", async
     },
   ]);
   await expect(page.getByText("Tarea creada desde el chat")).toBeVisible();
+});
+
+test("does not start a new drag while a move is still being saved", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1600, height: 1200 });
+  await page.goto("/");
+  await login(page);
+
+  const backlogCards = page
+    .getByTestId("column-col-backlog")
+    .locator('[data-testid^="card-"]');
+  await expect(backlogCards).toHaveCount(2);
+  const first = (await backlogCards.nth(0).getAttribute("data-testid"))!.slice(5);
+  const second = (await backlogCards.nth(1).getAttribute("data-testid"))!.slice(5);
+
+  let releaseMove = () => {};
+  const moveReleased = new Promise<void>((resolve) => {
+    releaseMove = resolve;
+  });
+  const moveRequests: string[] = [];
+  await page.route("**/api/cards/*/position", async (route) => {
+    moveRequests.push(route.request().url());
+    await moveReleased;
+    await route.continue();
+  });
+
+  await dragCardTo(page, first, second, "bottom");
+  await expect(page.getByText("Guardando cambios...")).toBeVisible();
+  await dragCardTo(page, second, first, "top");
+  releaseMove();
+
+  await expect(page.getByText("Guardando cambios...")).toBeHidden();
+  expect(moveRequests).toHaveLength(1);
+  await expectColumnCards(page, "col-backlog", [second, first]);
 });

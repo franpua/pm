@@ -9,6 +9,8 @@ import { NewCardForm } from "@/components/NewCardForm";
 type KanbanColumnProps = {
   column: Column;
   cards: Card[];
+  // Las posiciones se calculan sobre el tablero confirmado por el servidor.
+  dragDisabled: boolean;
   onRename: (columnId: string, title: string) => Promise<boolean>;
   onAddCard: (columnId: string, title: string, details: string) => Promise<boolean>;
   onDeleteCard: (cardId: string) => Promise<boolean>;
@@ -22,6 +24,7 @@ type KanbanColumnProps = {
 export const KanbanColumn = ({
   column,
   cards,
+  dragDisabled,
   onRename,
   onAddCard,
   onDeleteCard,
@@ -87,7 +90,11 @@ export const KanbanColumn = ({
         </div>
       </div>
       <div className="mt-4 flex flex-1 flex-col gap-3">
-        <SortableContext items={column.cardIds} strategy={verticalListSortingStrategy}>
+        <SortableContext
+          items={column.cardIds}
+          strategy={verticalListSortingStrategy}
+          disabled={dragDisabled}
+        >
           {cards.map((card) => (
             <KanbanCard
               key={card.id}

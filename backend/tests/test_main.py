@@ -291,6 +291,29 @@ def test_chat_without_actions_returns_unchanged_board(
     assert client.get("/api/board").json() == board
 
 
+def test_chat_accepts_longest_reply_in_next_history(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    login(client)
+    long_reply = "a" * 4000
+    mock_chat_output(monkeypatch, {"reply": long_reply})
+    first = client.post("/api/chat", json={"message": "Resume el tablero."})
+    assert first.status_code == 200
+
+    second = client.post(
+        "/api/chat",
+        json={
+            "message": "Gracias.",
+            "history": [
+                {"role": "user", "content": "Resume el tablero."},
+                {"role": "assistant", "content": first.json()["reply"]},
+            ],
+        },
+    )
+
+    assert second.status_code == 200
+
+
 @pytest.mark.parametrize(
     "invalid_action",
     [

@@ -1,0 +1,9 @@
+# Servicio aislado para Playwright: base de datos efímera, sin volumen y sin IA real.
+services:
+  app:
+    ports: !override
+      - "127.0.0.1:8001:8000"
+    environment:
+      DATABASE_PATH: /tmp/kanban.sqlite3
+      OPENROUTER_API_KEY: ""
+    volumes: !reset []

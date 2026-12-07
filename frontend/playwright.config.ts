@@ -1,9 +1,11 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:3000";
+// Por defecto, global-setup levanta un contenedor aislado (compose.e2e.yaml).
+const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:8001";
 
 export default defineConfig({
   testDir: "./tests",
+  globalSetup: "./tests/global-setup.ts",
   timeout: 60_000,
   expect: {
     timeout: 10_000,
@@ -12,14 +14,6 @@ export default defineConfig({
     baseURL,
     trace: "retain-on-failure",
   },
-  webServer: process.env.PLAYWRIGHT_BASE_URL
-    ? undefined
-    : {
-        command: "npm run dev -- --hostname 127.0.0.1 --port 3000",
-        url: "http://127.0.0.1:3000",
-        reuseExistingServer: true,
-        timeout: 120_000,
-      },
   projects: [
     {
       name: "chromium",

@@ -368,6 +368,7 @@ export const KanbanBoard = () => {
                   key={column.id}
                   column={column}
                   cards={column.cardIds.map((cardId) => board.cards[cardId])}
+                  dragDisabled={pendingMutations > 0}
                   onRename={handleRenameColumn}
                   onAddCard={handleAddCard}
                   onDeleteCard={handleDeleteCard}
