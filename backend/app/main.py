@@ -1,3 +1,4 @@
+import logging
 import secrets
 import sqlite3
 from contextlib import asynccontextmanager, closing
@@ -5,6 +6,7 @@ from pathlib import Path
 from typing import Annotated, Iterator
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
@@ -44,6 +46,26 @@ STATIC_DIR = Path(__file__).parent.parent / "static"
 SESSION_COOKIE = "pm_session"
 SESSION_MAX_AGE = 60 * 60 * 12
 
+logger = logging.getLogger(__name__)
+
+
+def get_board_id(connection: sqlite3.Connection, user_id: str) -> str:
+    board = connection.execute(
+        "SELECT id FROM boards WHERE user_id = ?", (user_id,)
+    ).fetchone()
+    if board is None:
+        raise HTTPException(status_code=404, detail="No existe el tablero del usuario.")
+    return board["id"]
+
+
+def load_board(connection: sqlite3.Connection, user_id: str) -> BoardData:
+    try:
+        return read_board(connection, user_id)
+    except LookupError as error:
+        raise HTTPException(
+            status_code=404, detail="No existe el tablero del usuario."
+        ) from error
+
 
 def create_app(
     database_path: Path | None = None, static_dir: Path = STATIC_DIR
@@ -59,6 +81,22 @@ def create_app(
         app.state.sessions.clear()
 
     app = FastAPI(title="Project Manager API", lifespan=lifespan)
+
+    @app.exception_handler(sqlite3.Error)
+    async def handle_database_error(
+        request: Request, error: sqlite3.Error
+    ) -> JSONResponse:
+        logger.exception("Error de base de datos en %s %s", request.method, request.url.path)
+        # Bloqueos y fallos de disco son transitorios; el resto indica un fallo interno.
+        if isinstance(error, sqlite3.OperationalError):
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "La base de datos no está disponible. Inténtalo de nuevo."},
+            )
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "Se produjo un error al guardar o leer los datos."},
+        )
 
     def get_connection(request: Request) -> Iterator[sqlite3.Connection]:
         connection = connect(request.app.state.database_path)
@@ -103,7 +141,7 @@ def create_app(
         user_id: Annotated[str, Depends(get_current_user_id)],
         connection: Annotated[sqlite3.Connection, Depends(get_connection)],
     ) -> dict[str, object]:
-        board = read_board(connection, user_id)
+        board = load_board(connection, user_id)
         try:
             raw_output = await complete_chat(
                 payload.message, payload.history, board
@@ -190,7 +228,7 @@ def create_app(
         user_id: Annotated[str, Depends(get_current_user_id)],
         connection: Annotated[sqlite3.Connection, Depends(get_connection)],
     ) -> BoardData:
-        return read_board(connection, user_id)
+        return load_board(connection, user_id)
 
     @app.patch("/api/columns/{column_id}")
     def rename_column(
@@ -202,17 +240,15 @@ def create_app(
         title = payload.title.strip()
         if not title:
             raise HTTPException(status_code=422, detail="El nombre no puede estar vacío.")
-        board = connection.execute(
-            "SELECT id FROM boards WHERE user_id = ?", (user_id,)
-        ).fetchone()
+        board_id = get_board_id(connection, user_id)
         with write_transaction(connection):
             result = connection.execute(
                 "UPDATE columns SET title = ? WHERE id = ? AND board_id = ?",
-                (title, column_id, board["id"]),
+                (title, column_id, board_id),
             )
         if result.rowcount == 0:
             raise HTTPException(status_code=404, detail="No existe la columna.")
-        return read_board(connection, user_id)
+        return load_board(connection, user_id)
 
     @app.post("/api/columns/{column_id}/cards", status_code=status.HTTP_201_CREATED)
     def add_card(
@@ -226,21 +262,19 @@ def create_app(
             raise HTTPException(
                 status_code=422, detail="El título de la tarjeta no puede estar vacío."
             )
-        board = connection.execute(
-            "SELECT id FROM boards WHERE user_id = ?", (user_id,)
-        ).fetchone()
+        board_id = get_board_id(connection, user_id)
         try:
             with write_transaction(connection):
                 create_card(
                     connection,
-                    board["id"],
+                    board_id,
                     column_id,
                     title,
                     payload.details.strip(),
                 )
         except LookupError as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
-        return read_board(connection, user_id)
+        return load_board(connection, user_id)
 
     @app.patch("/api/cards/{card_id}")
     def edit_card(
@@ -264,14 +298,12 @@ def create_app(
                 )
         if "details" in changes and changes["details"] is not None:
             changes["details"] = changes["details"].strip()
-        board = connection.execute(
-            "SELECT id FROM boards WHERE user_id = ?", (user_id,)
-        ).fetchone()
+        board_id = get_board_id(connection, user_id)
         with write_transaction(connection):
-            updated = update_card(connection, board["id"], card_id, changes)
+            updated = update_card(connection, board_id, card_id, changes)
         if not updated:
             raise HTTPException(status_code=404, detail="No existe la tarjeta.")
-        return read_board(connection, user_id)
+        return load_board(connection, user_id)
 
     @app.delete("/api/cards/{card_id}")
     def delete_card(
@@ -279,9 +311,7 @@ def create_app(
         user_id: Annotated[str, Depends(get_current_user_id)],
         connection: Annotated[sqlite3.Connection, Depends(get_connection)],
     ) -> dict[str, object]:
-        board = connection.execute(
-            "SELECT id FROM boards WHERE user_id = ?", (user_id,)
-        ).fetchone()
+        board_id = get_board_id(connection, user_id)
         with write_transaction(connection):
             card = connection.execute(
                 """
@@ -290,7 +320,7 @@ def create_app(
                 JOIN columns ON columns.id = cards.column_id
                 WHERE cards.id = ? AND columns.board_id = ?
                 """,
-                (card_id, board["id"]),
+                (card_id, board_id),
             ).fetchone()
             if card is None:
                 raise HTTPException(status_code=404, detail="No existe la tarjeta.")
@@ -307,7 +337,7 @@ def create_app(
             ]
             connection.execute("DELETE FROM cards WHERE id = ?", (card_id,))
             normalize_card_positions(connection, card["column_id"], card_ids)
-        return read_board(connection, user_id)
+        return load_board(connection, user_id)
 
     @app.put("/api/cards/{card_id}/position")
     def move_card(
@@ -316,14 +346,12 @@ def create_app(
         user_id: Annotated[str, Depends(get_current_user_id)],
         connection: Annotated[sqlite3.Connection, Depends(get_connection)],
     ) -> dict[str, object]:
-        board = connection.execute(
-            "SELECT id FROM boards WHERE user_id = ?", (user_id,)
-        ).fetchone()
+        board_id = get_board_id(connection, user_id)
         try:
             with write_transaction(connection):
                 reorder_card(
                     connection,
-                    board["id"],
+                    board_id,
                     card_id,
                     payload.column_id,
                     payload.position,
@@ -332,7 +360,7 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(error)) from error
         except ValueError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
-        return read_board(connection, user_id)
+        return load_board(connection, user_id)
 
     app.mount(
         "/",

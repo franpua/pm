@@ -138,11 +138,16 @@ def apply_chat_actions(
                     raise InvalidChatActions(
                         "La IA no especificó una posición de movimiento."
                     )
-                reorder_card(
-                    connection,
-                    board_id,
-                    action.card_id,
-                    action.column_id,
-                    action.position,
-                )
+                try:
+                    reorder_card(
+                        connection,
+                        board_id,
+                        action.card_id,
+                        action.column_id,
+                        action.position,
+                    )
+                except (LookupError, ValueError) as error:
+                    raise InvalidChatActions(
+                        "La IA propuso un movimiento que no se puede aplicar."
+                    ) from error
     return read_board(connection, user_id)

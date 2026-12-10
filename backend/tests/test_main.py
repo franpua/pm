@@ -8,6 +8,8 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app import chat as chat_module
+from app import main as main_module
 from app import openrouter
 from app.database import DEMO_PASSWORD, DEMO_USERNAME, connect, initialize_database
 from app.main import SESSION_COOKIE, create_app
@@ -603,6 +605,92 @@ def test_move_card_reorders_within_and_between_columns(client: TestClient) -> No
         "/api/cards/card-1/position",
         json={"column_id": "unknown-column", "position": 0},
     ).status_code == 404
+
+
+def test_routes_return_404_when_user_has_no_board(
+    client: TestClient, database_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    login(client)
+    with closing(connect(database_path)) as connection:
+        with connection:
+            connection.execute("DELETE FROM boards")
+    mock_chat_output(monkeypatch, {"reply": "Hola."})
+
+    responses = [
+        client.get("/api/board"),
+        client.patch("/api/columns/col-backlog", json={"title": "Pendiente"}),
+        client.post("/api/columns/col-backlog/cards", json={"title": "Nueva"}),
+        client.patch("/api/cards/card-1", json={"title": "Cambio"}),
+        client.delete("/api/cards/card-1"),
+        client.put(
+            "/api/cards/card-1/position",
+            json={"column_id": "col-done", "position": 0},
+        ),
+        client.post("/api/chat", json={"message": "Hola"}),
+    ]
+
+    for response in responses:
+        assert response.status_code == 404
+        assert response.json() == {"detail": "No existe el tablero del usuario."}
+
+
+@pytest.mark.parametrize(
+    ("error", "expected_status"),
+    [
+        (sqlite3.OperationalError("database is locked"), 503),
+        (sqlite3.IntegrityError("constraint failed"), 500),
+    ],
+)
+def test_database_errors_return_explicit_json(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    error: sqlite3.Error,
+    expected_status: int,
+) -> None:
+    login(client)
+
+    def fail(*args: object) -> None:
+        raise error
+
+    monkeypatch.setattr(main_module, "read_board", fail)
+    response = client.get("/api/board")
+
+    assert response.status_code == expected_status
+    assert set(response.json()) == {"detail"}
+    assert "database" not in response.json()["detail"]
+
+
+def test_chat_move_that_fails_on_apply_returns_502_without_changes(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    login(client)
+    board = client.get("/api/board").json()
+    mock_chat_output(
+        monkeypatch,
+        {
+            "reply": "Hecho.",
+            "actions": [
+                {
+                    "type": "create_card",
+                    "column_id": "col-backlog",
+                    "title": "No debe guardarse",
+                },
+                {"type": "move_card", "card_id": "card-1", "column_id": "col-done"},
+            ],
+        },
+    )
+
+    def fail(*args: object) -> None:
+        raise ValueError("La posición está fuera del rango de la columna.")
+
+    monkeypatch.setattr(chat_module, "reorder_card", fail)
+    response = client.post("/api/chat", json={"message": "Mueve la tarjeta"})
+
+    assert response.status_code == 502
+    assert response.json() == {
+        "detail": "La IA propuso un movimiento que no se puede aplicar."
+    }
+    assert client.get("/api/board").json() == board
 
 
 def test_database_constraints_and_foreign_keys(database_path: Path) -> None:
