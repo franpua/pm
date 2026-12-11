@@ -4,13 +4,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DndContext,
   DragOverlay,
+  KeyboardSensor,
   PointerSensor,
   useSensor,
   useSensors,
+  closestCorners,
   pointerWithin,
+  type Announcements,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
+import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { KanbanColumn } from "@/components/KanbanColumn";
 import { KanbanCardPreview } from "@/components/KanbanCardPreview";
 import { ChatPanel } from "@/components/ChatPanel";
@@ -20,6 +25,15 @@ import type { ChatMessage } from "@/lib/api";
 import type { BoardData } from "@/lib/kanban";
 
 type SessionState = "checking" | "signed-out" | "signed-in" | "error";
+
+// Con teclado no hay coordenadas de puntero; se usa la tarjeta más cercana.
+const collisionDetection: CollisionDetection = (args) =>
+  args.pointerCoordinates ? pointerWithin(args) : closestCorners(args);
+
+const screenReaderInstructions = {
+  draggable:
+    "Pulsa espacio o intro para levantar la tarjeta, usa las flechas para moverla y vuelve a pulsar espacio o intro para soltarla. Escape cancela.",
+};
 
 const getErrorMessage = (error: unknown) =>
   error instanceof Error
@@ -40,6 +54,9 @@ export const KanbanBoard = () => {
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: { distance: 6 },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
     })
   );
 
@@ -81,6 +98,28 @@ export const KanbanBoard = () => {
 
   const cardsById = useMemo(() => board?.cards ?? {}, [board?.cards]);
   const activeCard = activeCardId ? cardsById[activeCardId] : null;
+
+  const describeTarget = (id: string) => {
+    const column = board?.columns.find(
+      (candidate) => candidate.id === id || candidate.cardIds.includes(id)
+    );
+    if (!column) {
+      return "fuera de las columnas";
+    }
+    return id === column.id
+      ? `en la columna ${column.title}`
+      : `sobre ${cardsById[id]?.title} en la columna ${column.title}`;
+  };
+  const cardTitle = (id: string | number) => cardsById[String(id)]?.title ?? "";
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => `Tarjeta ${cardTitle(active.id)} levantada.`,
+    onDragOver: ({ active, over }) =>
+      `Tarjeta ${cardTitle(active.id)} ${over ? describeTarget(String(over.id)) : "fuera de las columnas"}.`,
+    onDragEnd: ({ active, over }) =>
+      `Tarjeta ${cardTitle(active.id)} soltada ${over ? describeTarget(String(over.id)) : "sin moverla"}.`,
+    onDragCancel: ({ active }) =>
+      `Movimiento de ${cardTitle(active.id)} cancelado.`,
+  };
 
   const handleLogin = async (user: string, password: string) => {
     const session = await api.login(user, password);
@@ -174,10 +213,15 @@ export const KanbanBoard = () => {
       event.activatorEvent instanceof MouseEvent
         ? event.activatorEvent.clientY + event.delta.y
         : activeCenterY;
+    // Con teclado la tarjeta queda alineada con la de destino: al bajar dentro
+    // de la misma columna ocupa su lugar; en otra columna se inserta antes.
     const shouldInsertAfter =
       overId !== targetColumn.id &&
-      pointerY !== null &&
-      pointerY > over.rect.top + over.rect.height / 2;
+      (event.activatorEvent instanceof KeyboardEvent
+        ? sourceColumn.id === targetColumn.id &&
+          targetColumn.cardIds.indexOf(overId) > currentPosition
+        : pointerY !== null &&
+          pointerY > over.rect.top + over.rect.height / 2);
     const position =
       overId === targetColumn.id || overIndex < 0
         ? targetCardIds.length
@@ -358,7 +402,8 @@ export const KanbanBoard = () => {
         <div className="grid items-start gap-6 2xl:grid-cols-[minmax(0,1fr)_340px]">
           <DndContext
             sensors={sensors}
-            collisionDetection={pointerWithin}
+            collisionDetection={collisionDetection}
+            accessibility={{ announcements, screenReaderInstructions }}
             onDragStart={handleDragStart}
             onDragEnd={handleDragEnd}
           >

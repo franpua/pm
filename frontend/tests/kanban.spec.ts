@@ -453,3 +453,63 @@ test("does not start a new drag while a move is still being saved", async ({
   expect(moveRequests).toHaveLength(1);
   await expectColumnCards(page, "col-backlog", [second, first]);
 });
+
+test("moves cards with the keyboard and labels the new card form", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1600, height: 1200 });
+  await page.goto("/");
+  await login(page);
+
+  const columnCards = async (columnId: string) =>
+    page
+      .getByTestId(`column-${columnId}`)
+      .locator('[data-testid^="card-"]')
+      .evaluateAll((cards) =>
+        cards.map((card) => card.getAttribute("data-testid")!.slice(5))
+      );
+  await expect(
+    page.getByTestId("column-col-backlog").locator('[data-testid^="card-"]')
+  ).toHaveCount(2);
+  const [first, second] = await columnCards("col-backlog");
+  const titleOf = (cardId: string) =>
+    page.getByTestId(`card-${cardId}`).getByRole("heading").textContent();
+  const firstTitle = await titleOf(first);
+  const secondTitle = await titleOf(second);
+  // Región en vivo de dnd-kit: soltar solo cuando ya ha registrado el destino.
+  const announcement = page.locator('[id^="DndLiveRegion"]');
+  // Tras levantar, dnd-kit mide las tarjetas en los fotogramas siguientes.
+  const pickUp = async () => {
+    await page.keyboard.press("Space");
+    await expect(announcement).toContainText(`${firstTitle} sobre ${firstTitle}`);
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve))
+        )
+    );
+  };
+
+  const handle = page.getByRole("button", { name: `Mover ${firstTitle}` });
+  await handle.focus();
+  await pickUp();
+  await page.keyboard.press("ArrowDown");
+  await expect(announcement).toContainText(`sobre ${secondTitle}`);
+  await page.keyboard.press("Space");
+  await expectColumnCards(page, "col-backlog", [second, first]);
+  await expect(handle).toBeFocused();
+
+  const nextColumnBefore = await columnCards("col-discovery");
+  await pickUp();
+  await page.keyboard.press("ArrowRight");
+  await expect(announcement).toContainText("en la columna Análisis");
+  await page.keyboard.press("Space");
+  await expect(page.getByTestId("column-col-discovery").getByTestId(`card-${first}`)).toBeVisible();
+  expect(await columnCards("col-discovery")).toHaveLength(nextColumnBefore.length + 1);
+  await expectColumnCards(page, "col-backlog", [second]);
+
+  const backlog = page.getByTestId("column-col-backlog");
+  await backlog.getByRole("button", { name: /añadir una tarjeta/i }).click();
+  await expect(backlog.getByLabel("Título de la nueva tarjeta")).toBeVisible();
+  await expect(backlog.getByLabel("Detalles de la nueva tarjeta")).toBeVisible();
+});

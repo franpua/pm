@@ -16,8 +16,15 @@ export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
   const [isEditing, setIsEditing] = useState(false);
   const [title, setTitle] = useState(card.title);
   const [details, setDetails] = useState(card.details);
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id: card.id });
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    setActivatorNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: card.id });
 
   const handleUpdate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -40,8 +47,9 @@ export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
         "transition-all duration-150",
         isDragging && "opacity-60 shadow-[0_18px_32px_rgba(3,33,71,0.16)]"
       )}
-      {...attributes}
-      {...listeners}
+      // El ratón arrastra desde toda la tarjeta; el teclado solo desde el asa.
+      // Al editar no hay asa y las teclas del formulario no deben levantarla.
+      {...(isEditing ? {} : listeners)}
       data-testid={`card-${card.id}`}
     >
       {isEditing ? (
@@ -95,6 +103,15 @@ export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
             </p>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
+            <button
+              ref={setActivatorNodeRef}
+              type="button"
+              {...attributes}
+              aria-label={`Mover ${card.title}`}
+              className="cursor-grab rounded-full border border-transparent px-2 py-1 text-xs font-semibold text-[var(--gray-text)] transition hover:border-[var(--stroke)] hover:text-[var(--navy-dark)]"
+            >
+              Mover
+            </button>
             <button
               type="button"
               onClick={() => {

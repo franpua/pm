@@ -38,7 +38,7 @@ Un MVP funcional del frontend ya ha sido construido y está en frontend. Esto a�
 - Azul Primario: `#209dd7` - enlaces, secciones clave
 - Púrpura Secundario: `#753991` - botones de envío, acciones importantes
 - Azul Marino Oscuro: `#032147` - títulos principales
-- Texto Gris: `#888888` - texto de apoyo, etiquetas
+- Texto Gris: `#6b6b6b` - texto de apoyo, etiquetas (contraste mínimo 4.5:1 sobre el fondo)
 
 ## Estándares de Codificación
 

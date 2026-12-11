@@ -84,7 +84,7 @@ export const KanbanColumn = ({
                 event.currentTarget.blur();
               }
             }}
-            className="mt-3 w-full bg-transparent font-display text-lg font-semibold text-[var(--navy-dark)] outline-none"
+            className="mt-3 w-full rounded-md bg-transparent font-display text-lg font-semibold text-[var(--navy-dark)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary-blue)]"
             aria-label="Nombre de la columna"
           />
         </div>
