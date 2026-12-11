@@ -9,7 +9,13 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { KanbanBoard } from "@/components/KanbanBoard";
 import { api, ApiError } from "@/lib/api";
-import { initialData, type BoardData } from "@/lib/kanban";
+import {
+  MAX_CARD_DETAILS_LENGTH,
+  MAX_CARD_TITLE_LENGTH,
+  MAX_COLUMN_TITLE_LENGTH,
+  type BoardData,
+} from "@/lib/kanban";
+import { initialData } from "@/test/board";
 
 let serverAuthenticated = false;
 let serverBoard: BoardData;
@@ -171,6 +177,40 @@ describe("KanbanBoard", () => {
     expect(api.renameColumn).not.toHaveBeenCalled();
   });
 
+  it("limits board fields to the server lengths", async () => {
+    serverAuthenticated = true;
+    render(<KanbanBoard />);
+    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    const column = screen.getAllByTestId(/column-/i)[0];
+
+    const columnTitle = within(column).getByLabelText("Nombre de la columna");
+    await userEvent.clear(columnTitle);
+    await userEvent.type(columnTitle, "a".repeat(MAX_COLUMN_TITLE_LENGTH + 5));
+    expect(columnTitle).toHaveValue("a".repeat(MAX_COLUMN_TITLE_LENGTH));
+    fireEvent.keyDown(columnTitle, { key: "Escape" });
+
+    await userEvent.click(
+      within(column).getByRole("button", { name: /añadir una tarjeta/i })
+    );
+    expect(
+      within(column).getByLabelText("Título de la nueva tarjeta")
+    ).toHaveAttribute("maxLength", String(MAX_CARD_TITLE_LENGTH));
+    expect(
+      within(column).getByLabelText("Detalles de la nueva tarjeta")
+    ).toHaveAttribute("maxLength", String(MAX_CARD_DETAILS_LENGTH));
+
+    const cardTitle = initialData.cards["card-1"].title;
+    await userEvent.click(
+      within(column).getByRole("button", { name: `Editar ${cardTitle}` })
+    );
+    expect(
+      within(column).getByLabelText(`Título de ${cardTitle}`)
+    ).toHaveAttribute("maxLength", String(MAX_CARD_TITLE_LENGTH));
+    expect(
+      within(column).getByLabelText(`Detalles de ${cardTitle}`)
+    ).toHaveAttribute("maxLength", String(MAX_CARD_DETAILS_LENGTH));
+  });
+
   it("creates and deletes cards through the backend", async () => {
     serverAuthenticated = true;
     render(<KanbanBoard />);
@@ -198,14 +238,58 @@ describe("KanbanBoard", () => {
       "Descripción"
     );
 
+    const confirmDelete = vi.spyOn(window, "confirm").mockReturnValue(true);
     await userEvent.click(
       within(column).getByRole("button", { name: "Eliminar Nueva tarea" })
     );
+    expect(confirmDelete).toHaveBeenCalledWith('¿Eliminar la tarjeta "Nueva tarea"?');
     await waitFor(() =>
       expect(within(column).queryByText("Nueva tarea")).not.toBeInTheDocument()
     );
     expect(api.deleteCard).toHaveBeenCalledWith("card-new");
     expect(await within(column).queryByText("Nueva tarea")).not.toBeInTheDocument();
+  });
+
+  it("keeps the card when the deletion is not confirmed", async () => {
+    serverAuthenticated = true;
+    render(<KanbanBoard />);
+    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    const card = screen.getByTestId("card-card-1");
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+
+    await userEvent.click(
+      within(card).getByRole("button", {
+        name: "Eliminar Definir los objetivos de la hoja de ruta",
+      })
+    );
+
+    expect(api.deleteCard).not.toHaveBeenCalled();
+    expect(screen.getByTestId("card-card-1")).toBeVisible();
+  });
+
+  it("creates a card without details as empty, without placeholder text", async () => {
+    serverAuthenticated = true;
+    render(<KanbanBoard />);
+    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    const column = screen.getAllByTestId(/column-/i)[0];
+    await userEvent.click(
+      within(column).getByRole("button", { name: /añadir una tarjeta/i })
+    );
+    await userEvent.type(
+      within(column).getByLabelText("Título de la nueva tarjeta"),
+      "Tarea sin detalles"
+    );
+    await userEvent.click(
+      within(column).getByRole("button", { name: "Añadir tarjeta" })
+    );
+
+    expect(await within(column).findByText("Tarea sin detalles")).toBeVisible();
+    expect(api.createCard).toHaveBeenCalledWith(
+      "col-backlog",
+      "Tarea sin detalles",
+      ""
+    );
+    expect(screen.getByTestId("card-card-new").querySelector("p")).toBeNull();
   });
 
   it("edits a card through the backend", async () => {

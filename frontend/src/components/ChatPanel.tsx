@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ChatMessage } from "@/lib/api";
 
 type ChatPanelProps = {
@@ -12,6 +12,14 @@ export const ChatPanel = ({ onSend }: ChatPanelProps) => {
   const [draft, setDraft] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [isSending, setIsSending] = useState(false);
+  const logRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const log = logRef.current;
+    if (log) {
+      log.scrollTop = log.scrollHeight;
+    }
+  }, [messages, isSending]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -44,7 +52,7 @@ export const ChatPanel = ({ onSend }: ChatPanelProps) => {
   return (
     <aside
       aria-label="Chat con IA"
-      className="flex min-h-[520px] flex-col overflow-hidden rounded-3xl border border-[var(--stroke)] bg-white shadow-[var(--shadow)]"
+      className="flex max-h-[calc(100vh-3rem)] min-h-[520px] flex-col overflow-hidden rounded-3xl border border-[var(--stroke)] bg-white shadow-[var(--shadow)]"
     >
       <header className="border-b border-[var(--stroke)] bg-white/90 p-5">
         <p className="text-xs font-semibold uppercase tracking-[0.25em] text-[var(--primary-blue)]">
@@ -59,6 +67,7 @@ export const ChatPanel = ({ onSend }: ChatPanelProps) => {
       </header>
 
       <div
+        ref={logRef}
         role="log"
         aria-label="Conversación con el asistente"
         aria-live="polite"

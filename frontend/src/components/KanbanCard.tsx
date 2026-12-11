@@ -4,7 +4,11 @@ import { useState, type FormEvent } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import type { Card } from "@/lib/kanban";
+import {
+  MAX_CARD_DETAILS_LENGTH,
+  MAX_CARD_TITLE_LENGTH,
+  type Card,
+} from "@/lib/kanban";
 
 type KanbanCardProps = {
   card: Card;
@@ -62,6 +66,7 @@ export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
             value={title}
             onChange={(event) => setTitle(event.target.value)}
             aria-label={`Título de ${card.title}`}
+            maxLength={MAX_CARD_TITLE_LENGTH}
             className="w-full rounded-lg border border-[var(--stroke)] px-3 py-2 text-sm text-[var(--navy-dark)] outline-none focus:border-[var(--primary-blue)]"
             required
           />
@@ -69,6 +74,7 @@ export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
             value={details}
             onChange={(event) => setDetails(event.target.value)}
             aria-label={`Detalles de ${card.title}`}
+            maxLength={MAX_CARD_DETAILS_LENGTH}
             rows={3}
             className="w-full resize-none rounded-lg border border-[var(--stroke)] px-3 py-2 text-sm text-[var(--gray-text)] outline-none focus:border-[var(--primary-blue)]"
           />
@@ -98,9 +104,11 @@ export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
             <h4 className="font-display text-base font-semibold text-[var(--navy-dark)]">
               {card.title}
             </h4>
-            <p className="mt-2 text-sm leading-6 text-[var(--gray-text)]">
-              {card.details}
-            </p>
+            {card.details && (
+              <p className="mt-2 text-sm leading-6 text-[var(--gray-text)]">
+                {card.details}
+              </p>
+            )}
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
             <button
@@ -127,7 +135,12 @@ export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
             </button>
             <button
               type="button"
-              onClick={() => onDelete(card.id)}
+              onClick={() => {
+                // Borrar no se puede deshacer.
+                if (window.confirm(`¿Eliminar la tarjeta "${card.title}"?`)) {
+                  onDelete(card.id);
+                }
+              }}
               onPointerDown={(event) => event.stopPropagation()}
               className="rounded-full border border-transparent px-2 py-1 text-xs font-semibold text-[var(--gray-text)] transition hover:border-[var(--stroke)] hover:text-[var(--navy-dark)]"
               aria-label={`Eliminar ${card.title}`}

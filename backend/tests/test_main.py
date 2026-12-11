@@ -480,6 +480,26 @@ def test_logout_invalidates_session(client: TestClient) -> None:
     assert client.get("/api/board").status_code == 401
 
 
+def test_expired_sessions_are_rejected_and_purged(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sessions = client.app.state.sessions
+    login(client)
+    first_session = client.cookies[SESSION_COOKIE]
+    client.cookies.clear()
+    login(client)
+    assert client.get("/api/board").status_code == 200
+    assert len(sessions) == 2
+
+    monkeypatch.setattr(main_module, "SESSION_MAX_AGE", -1)
+    assert client.get("/api/board").status_code == 401
+    assert len(sessions) == 1
+
+    login(client)
+    assert first_session not in sessions
+    assert len(sessions) == 1
+
+
 def test_new_database_is_seeded_and_reinitialization_preserves_changes(
     client: TestClient, database_path: Path, static_dir: Path
 ) -> None:

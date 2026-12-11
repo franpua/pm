@@ -10,9 +10,10 @@ El frontend es una aplicación Next.js con App Router y TypeScript. La ruta `src
 - `src/components/KanbanBoard.tsx`: estado del tablero, coordinación de arrastrar y soltar con `@dnd-kit` e integración del chat con el backend.
 - `src/components/ChatPanel.tsx`: panel de conversación accesible, historial temporal, estado de envío y errores recuperables.
 - `src/components/KanbanColumn.tsx`: columna editable, destino de tarjetas y formulario para añadirlas.
-- `src/components/KanbanCard.tsx` y `KanbanCardPreview.tsx`: tarjeta ordenable y vista durante el arrastre.
+- `src/components/KanbanCard.tsx` y `KanbanCardPreview.tsx`: tarjeta ordenable (con ratón desde toda la tarjeta y con teclado desde el botón "Mover") y vista durante el arrastre.
 - `src/components/NewCardForm.tsx`: formulario de creación de tarjetas.
-- `src/lib/kanban.ts`: tipos `Card`, `Column` y `BoardData`, datos iniciales para pruebas y lógica pura del modelo.
+- `src/lib/kanban.ts`: tipos `Card`, `Column` y `BoardData`, límites de longitud compartidos con el backend y `computeDropPosition`, que calcula el destino de un arrastre.
+- `src/test/`: configuración de Vitest y `board.ts`, copia del tablero inicial para las pruebas.
 - `src/lib/api.ts`: cliente de la API; las peticiones de mismo origen envían la cookie de sesión `HttpOnly`.
 - `*.test.tsx` y `*.test.ts`: pruebas unitarias con Vitest y Testing Library.
 - `tests/`: pruebas de navegador con Playwright.

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
-import { initialData } from "@/lib/kanban";
+import { initialData } from "@/test/board";
 
 describe("api.chat", () => {
   beforeEach(() => {

@@ -30,7 +30,7 @@ Para el MVP, esto se ejecutará localmente (en un contenedor docker)
 
 ## Punto de Partida
 
-Un MVP funcional del frontend ya ha sido construido y está en frontend. Esto aún no está diseñado para la configuración de Docker. Es una demostración puramente frontend.
+El MVP está completo (Partes 1-10 de `docs/PLAN.md`): el frontend en `frontend/` se compila como sitio estático y lo sirve el backend FastAPI de `backend/` dentro de un único contenedor Docker, con persistencia en SQLite y chat con IA. La revisión de código y sus hallazgos están en `docs/code_review.md`.
 
 ## Esquema de Color
 

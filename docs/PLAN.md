@@ -21,7 +21,7 @@ El trabajo de cada parte se considera terminado solo al satisfacer sus criterios
 - [x] Desglosar cada parte en tareas verificables, pruebas y criterios de éxito.
 - [x] Documentar el estado y la organización actuales del frontend en `frontend/AGENTS.md`.
 - [x] Resolver la discrepancia de credenciales: prevalecen `usuario` / `contraseña`, confirmadas por el usuario.
-- [ ] Obtener la revisión y aprobación del usuario antes de comenzar la Parte 2.
+- [x] Obtener la revisión y aprobación del usuario antes de comenzar la Parte 2.
 
 **Pruebas:** revisión del plan y comprobación de que el documento de contexto describe el código existente sin atribuirle persistencia o autenticación que aún no tiene.
 

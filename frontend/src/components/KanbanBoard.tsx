@@ -22,7 +22,7 @@ import { ChatPanel } from "@/components/ChatPanel";
 import { DemoLogin } from "@/components/DemoLogin";
 import { ApiError, api } from "@/lib/api";
 import type { ChatMessage } from "@/lib/api";
-import type { BoardData } from "@/lib/kanban";
+import { computeDropPosition, type BoardData } from "@/lib/kanban";
 
 type SessionState = "checking" | "signed-out" | "signed-in" | "error";
 
@@ -180,28 +180,11 @@ export const KanbanBoard = () => {
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     setActiveCardId(null);
-    if (!over || !board || active.id === over.id) {
+    if (!over || !board) {
       return;
     }
 
     const activeId = String(active.id);
-    const overId = String(over.id);
-    const sourceColumn = board.columns.find((column) =>
-      column.cardIds.includes(activeId)
-    );
-    const targetColumn = board.columns.find(
-      (column) =>
-        column.id === overId || column.cardIds.includes(overId)
-    );
-    if (!sourceColumn || !targetColumn) {
-      return;
-    }
-
-    const currentPosition = sourceColumn.cardIds.indexOf(activeId);
-    const targetCardIds = targetColumn.cardIds.filter(
-      (cardId) => cardId !== activeId
-    );
-    const overIndex = targetCardIds.indexOf(overId);
     const initialRect = active.rect.current.initial;
     const activeCenterY = initialRect
       ? initialRect.top + event.delta.y + initialRect.height / 2
@@ -209,31 +192,21 @@ export const KanbanBoard = () => {
         ? active.rect.current.translated.top +
           active.rect.current.translated.height / 2
         : null;
-    const pointerY =
-      event.activatorEvent instanceof MouseEvent
-        ? event.activatorEvent.clientY + event.delta.y
-        : activeCenterY;
-    // Con teclado la tarjeta queda alineada con la de destino: al bajar dentro
-    // de la misma columna ocupa su lugar; en otra columna se inserta antes.
-    const shouldInsertAfter =
-      overId !== targetColumn.id &&
-      (event.activatorEvent instanceof KeyboardEvent
-        ? sourceColumn.id === targetColumn.id &&
-          targetColumn.cardIds.indexOf(overId) > currentPosition
-        : pointerY !== null &&
-          pointerY > over.rect.top + over.rect.height / 2);
-    const position =
-      overId === targetColumn.id || overIndex < 0
-        ? targetCardIds.length
-        : overIndex + Number(shouldInsertAfter);
-    if (
-      sourceColumn.id === targetColumn.id &&
-      currentPosition === position
-    ) {
+    const target = computeDropPosition(board.columns, activeId, String(over.id), {
+      isKeyboard: event.activatorEvent instanceof KeyboardEvent,
+      pointerY:
+        event.activatorEvent instanceof MouseEvent
+          ? event.activatorEvent.clientY + event.delta.y
+          : activeCenterY,
+      overRect: over.rect,
+    });
+    if (!target) {
       return;
     }
 
-    void runMutation(() => api.moveCard(activeId, targetColumn.id, position));
+    void runMutation(() =>
+      api.moveCard(activeId, target.columnId, target.position)
+    );
   };
 
   const handleRenameColumn = (columnId: string, title: string) => {
@@ -244,14 +217,8 @@ export const KanbanBoard = () => {
     return runMutation(() => api.renameColumn(columnId, title.trim()));
   };
 
-  const handleAddCard = (
-    columnId: string,
-    title: string,
-    details: string
-  ) =>
-    runMutation(() =>
-      api.createCard(columnId, title, details || "Sin detalles todavía.")
-    );
+  const handleAddCard = (columnId: string, title: string, details: string) =>
+    runMutation(() => api.createCard(columnId, title, details));
 
   const handleUpdateCard = (
     cardId: string,
@@ -406,6 +373,7 @@ export const KanbanBoard = () => {
             accessibility={{ announcements, screenReaderInstructions }}
             onDragStart={handleDragStart}
             onDragEnd={handleDragEnd}
+            onDragCancel={() => setActiveCardId(null)}
           >
             <section className="grid gap-6 lg:grid-cols-5">
               {board.columns.map((column) => (

@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { useRef, useState } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import type { Card, Column } from "@/lib/kanban";
+import { MAX_COLUMN_TITLE_LENGTH, type Card, type Column } from "@/lib/kanban";
 import { KanbanCard } from "@/components/KanbanCard";
 import { NewCardForm } from "@/components/NewCardForm";
 
@@ -86,6 +86,7 @@ export const KanbanColumn = ({
             }}
             className="mt-3 w-full rounded-md bg-transparent font-display text-lg font-semibold text-[var(--navy-dark)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary-blue)]"
             aria-label="Nombre de la columna"
+            maxLength={MAX_COLUMN_TITLE_LENGTH}
           />
         </div>
       </div>

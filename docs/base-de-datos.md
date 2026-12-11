@@ -1,10 +1,10 @@
-# Propuesta de base de datos
+# Base de datos
 
 ## Alcance
 
 Se propone SQLite para guardar usuarios y sus tableros Kanban. El archivo local será `data/kanban.sqlite3`, dentro del volumen `./data:/app/data` ya definido en Docker Compose. La base se inicializará al arrancar el backend si todavía no existe; los arranques posteriores conservarán los datos y no volverán a sembrar un tablero existente.
 
-El esquema estructural está en [esquema-base-datos.json](./esquema-base-datos.json). El usuario aprobó esta propuesta; la persistencia aún no se ha implementado.
+El esquema estructural está en [esquema-base-datos.json](./esquema-base-datos.json). El usuario aprobó esta propuesta y está implementada en `backend/app/database.py`, con pruebas en `backend/tests/test_main.py`. El documento conserva la redacción de la propuesta original.
 
 ## Tablas y relaciones
 
@@ -19,7 +19,7 @@ Las claves foráneas usarán borrado en cascada para que eliminar una entidad pa
 
 `position` es un entero no negativo, empezando en cero, único dentro de su columna. El orden de las columnas se guarda en `columns.position`; el de las tarjetas, en `cards.position`. Mover una tarjeta cambia su `column_id` y posición. La operación completa y la normalización de posiciones se harán dentro de una transacción para que un movimiento no deje un orden parcial.
 
-La API reconstruirá el formato que ya consume el frontend: columnas ordenadas con sus `cardIds`, y tarjetas indexadas por id. SQLite es la fuente persistente; los datos iniciales del frontend solo se usarán para poblar una base nueva.
+La API reconstruirá el formato que ya consume el frontend: columnas ordenadas con sus `cardIds`, y tarjetas indexadas por id. SQLite es la fuente persistente; el backend siembra los datos iniciales en una base nueva y el frontend no tiene datos propios (la copia de `frontend/src/test/board.ts` solo se usa en pruebas).
 
 ## Inicialización y pruebas previstas
 

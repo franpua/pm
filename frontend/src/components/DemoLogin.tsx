@@ -62,6 +62,7 @@ export const DemoLogin = ({ onLogin, notice }: DemoLoginProps) => {
               id="username"
               name="username"
               autoComplete="username"
+              maxLength={100}
               value={username}
               onChange={(event) => {
                 setUsername(event.target.value);
@@ -84,6 +85,7 @@ export const DemoLogin = ({ onLogin, notice }: DemoLoginProps) => {
               name="password"
               type="password"
               autoComplete="current-password"
+              maxLength={200}
               value={password}
               onChange={(event) => {
                 setPassword(event.target.value);

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { MAX_CARD_DETAILS_LENGTH, MAX_CARD_TITLE_LENGTH } from "@/lib/kanban";
 
 const initialFormState = { title: "", details: "" };
 
@@ -41,6 +42,7 @@ export const NewCardForm = ({ onAdd }: NewCardFormProps) => {
             }
             placeholder="Título de la tarjeta"
             aria-label="Título de la nueva tarjeta"
+            maxLength={MAX_CARD_TITLE_LENGTH}
             className="w-full rounded-xl border border-[var(--stroke)] bg-white px-3 py-2 text-sm font-medium text-[var(--navy-dark)] outline-none transition focus:border-[var(--primary-blue)]"
             required
           />
@@ -51,6 +53,7 @@ export const NewCardForm = ({ onAdd }: NewCardFormProps) => {
             }
             placeholder="Detalles"
             aria-label="Detalles de la nueva tarjeta"
+            maxLength={MAX_CARD_DETAILS_LENGTH}
             rows={3}
             className="w-full resize-none rounded-xl border border-[var(--stroke)] bg-white px-3 py-2 text-sm text-[var(--gray-text)] outline-none transition focus:border-[var(--primary-blue)]"
           />

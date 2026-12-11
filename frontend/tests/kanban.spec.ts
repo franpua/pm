@@ -190,6 +190,7 @@ test("persists card creation, editing, movement, and deletion", async ({ page })
   const movedCard = page
     .locator('[data-testid^="card-"]')
     .filter({ hasText: updatedTitle });
+  page.once("dialog", (dialog) => void dialog.accept());
   await movedCard.getByRole("button", { name: `Eliminar ${updatedTitle}` }).click();
   await expect(movedCard).toHaveCount(0);
 });
@@ -499,6 +500,11 @@ test("moves cards with the keyboard and labels the new card form", async ({
   await expectColumnCards(page, "col-backlog", [second, first]);
   await expect(handle).toBeFocused();
 
+  await pickUp();
+  await page.keyboard.press("Escape");
+  await expect(announcement).toContainText(`Movimiento de ${firstTitle} cancelado.`);
+  await expectColumnCards(page, "col-backlog", [second, first]);
+
   const nextColumnBefore = await columnCards("col-discovery");
   await pickUp();
   await page.keyboard.press("ArrowRight");
@@ -512,4 +518,38 @@ test("moves cards with the keyboard and labels the new card form", async ({
   await backlog.getByRole("button", { name: /añadir una tarjeta/i }).click();
   await expect(backlog.getByLabel("Título de la nueva tarjeta")).toBeVisible();
   await expect(backlog.getByLabel("Detalles de la nueva tarjeta")).toBeVisible();
+});
+
+test("keeps the chat panel within the viewport and scrolls to the last message", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.route("**/api/chat", async (route) => {
+    const board = await (await page.request.get("/api/board")).json();
+    await route.fulfill({
+      json: { reply: "Respuesta larga del asistente. ".repeat(20), board },
+    });
+  });
+  await page.goto("/");
+  await login(page);
+
+  const chat = page.getByRole("complementary", { name: "Chat con IA" });
+  const input = chat.getByRole("textbox", { name: "Tu mensaje" });
+  for (let index = 0; index < 8; index += 1) {
+    await input.fill(`Mensaje ${index}`);
+    await input.press("Enter");
+    await expect(chat.getByText(`Mensaje ${index}`, { exact: true })).toBeVisible();
+  }
+
+  const chatBox = await chat.boundingBox();
+  expect(chatBox!.height).toBeLessThanOrEqual(1000);
+  const log = chat.getByRole("log");
+  await expect
+    .poll(() =>
+      log.evaluate((element) =>
+        Math.round(element.scrollHeight - element.clientHeight - element.scrollTop)
+      )
+    )
+    .toBeLessThanOrEqual(1);
+  expect(await log.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
 });

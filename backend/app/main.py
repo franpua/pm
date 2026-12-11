@@ -1,6 +1,7 @@
 import logging
 import secrets
 import sqlite3
+import time
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from typing import Annotated, Iterator
@@ -49,6 +50,10 @@ SESSION_MAX_AGE = 60 * 60 * 12
 logger = logging.getLogger(__name__)
 
 
+def session_expired(created_at: float) -> bool:
+    return time.monotonic() - created_at > SESSION_MAX_AGE
+
+
 def get_board_id(connection: sqlite3.Connection, user_id: str) -> str:
     board = connection.execute(
         "SELECT id FROM boards WHERE user_id = ?", (user_id,)
@@ -75,6 +80,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.database_path = resolved_database_path
+        # session_id -> (user_id, hora de creación); caducan igual que la cookie.
         app.state.sessions = {}
         initialize_database(resolved_database_path)
         yield
@@ -107,13 +113,16 @@ def create_app(
 
     def get_current_user_id(request: Request) -> str:
         session_id = request.cookies.get(SESSION_COOKIE)
-        user_id = request.app.state.sessions.get(session_id)
-        if user_id is None:
+        session = request.app.state.sessions.get(session_id)
+        if session is not None and session_expired(session[1]):
+            del request.app.state.sessions[session_id]
+            session = None
+        if session is None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Inicia sesión para continuar.",
             )
-        return user_id
+        return session[0]
 
     @app.get("/api/health")
     def health_check() -> dict[str, str]:
@@ -183,8 +192,13 @@ def create_app(
                 detail="El usuario o la contraseña no son correctos.",
             )
 
+        sessions = request.app.state.sessions
+        for expired_id in [
+            key for key, (_, created_at) in sessions.items() if session_expired(created_at)
+        ]:
+            del sessions[expired_id]
         session_id = secrets.token_urlsafe(32)
-        request.app.state.sessions[session_id] = user["id"]
+        sessions[session_id] = (user["id"], time.monotonic())
         response.set_cookie(
             key=SESSION_COOKIE,
             value=session_id,
