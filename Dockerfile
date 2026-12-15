@@ -20,6 +20,13 @@ RUN uv sync --locked --no-dev
 COPY backend/app ./app
 COPY --from=frontend-build /app/frontend/out ./static
 
+# Usuario sin privilegios; uid 1000 coincide con el usuario habitual en Linux,
+# así la base creada en el bind mount ./data no queda propiedad de root.
+RUN useradd --create-home --uid 1000 app \
+    && mkdir -p /app/data \
+    && chown app:app /app/data
+USER app
+
 EXPOSE 8000
 
 CMD ["uv", "run", "--no-sync", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
