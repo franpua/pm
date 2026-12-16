@@ -99,56 +99,69 @@ export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
           </div>
         </form>
       ) : (
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h4 className="font-display text-base font-semibold text-[var(--navy-dark)]">
-              {card.title}
-            </h4>
-            {card.details && (
-              <p className="mt-2 text-sm leading-6 text-[var(--gray-text)]">
-                {card.details}
-              </p>
-            )}
-          </div>
-          <div className="flex shrink-0 flex-col items-end gap-1">
+        <>
+          <h4 className="font-display text-base font-semibold text-[var(--navy-dark)]">
+            {card.title}
+          </h4>
+          {card.details && (
+            <p className="mt-2 text-sm leading-6 text-[var(--gray-text)]">
+              {card.details}
+            </p>
+          )}
+          <div className="mt-3 flex items-center justify-between border-t border-[var(--stroke)] pt-2">
             <button
               ref={setActivatorNodeRef}
               type="button"
               {...attributes}
               aria-label={`Mover ${card.title}`}
-              className="cursor-grab rounded-full border border-transparent px-2 py-1 text-xs font-semibold text-[var(--gray-text)] transition hover:border-[var(--stroke)] hover:text-[var(--navy-dark)]"
+              title="Mover"
+              className="-ml-1 cursor-grab rounded-md p-1 text-[var(--gray-text)] transition hover:bg-[var(--surface)] hover:text-[var(--navy-dark)] focus-visible:outline-2 focus-visible:outline-[var(--primary-blue)]"
             >
-              Mover
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 16 16"
+                className="h-4 w-4"
+                fill="currentColor"
+              >
+                <circle cx="5.5" cy="3.5" r="1.25" />
+                <circle cx="10.5" cy="3.5" r="1.25" />
+                <circle cx="5.5" cy="8" r="1.25" />
+                <circle cx="10.5" cy="8" r="1.25" />
+                <circle cx="5.5" cy="12.5" r="1.25" />
+                <circle cx="10.5" cy="12.5" r="1.25" />
+              </svg>
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTitle(card.title);
-                setDetails(card.details);
-                setIsEditing(true);
-              }}
-              onPointerDown={(event) => event.stopPropagation()}
-              className="rounded-full border border-transparent px-2 py-1 text-xs font-semibold text-[var(--primary-blue)] transition hover:border-[var(--stroke)]"
-              aria-label={`Editar ${card.title}`}
-            >
-              Editar
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                // Borrar no se puede deshacer.
-                if (window.confirm(`¿Eliminar la tarjeta "${card.title}"?`)) {
-                  onDelete(card.id);
-                }
-              }}
-              onPointerDown={(event) => event.stopPropagation()}
-              className="rounded-full border border-transparent px-2 py-1 text-xs font-semibold text-[var(--gray-text)] transition hover:border-[var(--stroke)] hover:text-[var(--navy-dark)]"
-              aria-label={`Eliminar ${card.title}`}
-            >
-              Eliminar
-            </button>
+            <div className="-mr-1.5 flex min-w-0 items-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setTitle(card.title);
+                  setDetails(card.details);
+                  setIsEditing(true);
+                }}
+                onPointerDown={(event) => event.stopPropagation()}
+                className="rounded-full px-2 py-1 text-xs font-semibold text-[var(--primary-blue)] transition hover:bg-[var(--surface)]"
+                aria-label={`Editar ${card.title}`}
+              >
+                Editar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  // Borrar no se puede deshacer.
+                  if (window.confirm(`¿Eliminar la tarjeta "${card.title}"?`)) {
+                    onDelete(card.id);
+                  }
+                }}
+                onPointerDown={(event) => event.stopPropagation()}
+                className="rounded-full px-2 py-1 text-xs font-semibold text-[var(--gray-text)] transition hover:bg-[var(--surface)] hover:text-[var(--navy-dark)]"
+                aria-label={`Eliminar ${card.title}`}
+              >
+                Eliminar
+              </button>
+            </div>
           </div>
-        </div>
+        </>
       )}
     </article>
   );

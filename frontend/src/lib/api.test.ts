@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { initialData } from "@/test/board";
 
 describe("api.chat", () => {
@@ -33,5 +33,62 @@ describe("api.chat", () => {
         }),
       })
     );
+  });
+});
+
+describe("api error messages", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const stubErrorResponse = (status: number, body: unknown) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status,
+        json: async () => body,
+      })
+    );
+
+  it("uses the backend detail when it is a text message", async () => {
+    stubErrorResponse(404, { detail: "No existe la tarjeta." });
+
+    await expect(api.getBoard()).rejects.toEqual(
+      new ApiError("No existe la tarjeta.", 404)
+    );
+  });
+
+  it("falls back to a generic message for Pydantic validation errors", async () => {
+    stubErrorResponse(422, {
+      detail: [
+        {
+          type: "string_too_long",
+          loc: ["body", "title"],
+          msg: "String should have at most 200 characters",
+        },
+      ],
+    });
+
+    const error = await api.getBoard().catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).message).toBe("La solicitud ha fallado (422).");
+    expect((error as ApiError).status).toBe(422);
+  });
+
+  it("falls back to a generic message when the body is not JSON", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 500,
+        json: async () => {
+          throw new SyntaxError("Unexpected token");
+        },
+      })
+    );
+
+    await expect(api.getBoard()).rejects.toThrow("La solicitud ha fallado (500).");
   });
 });

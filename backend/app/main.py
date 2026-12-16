@@ -115,7 +115,8 @@ def create_app(
         session_id = request.cookies.get(SESSION_COOKIE)
         session = request.app.state.sessions.get(session_id)
         if session is not None and session_expired(session[1]):
-            del request.app.state.sessions[session_id]
+            # pop tolera que otra petición concurrente ya la haya borrado.
+            request.app.state.sessions.pop(session_id, None)
             session = None
         if session is None:
             raise HTTPException(
@@ -193,10 +194,10 @@ def create_app(
             )
 
         sessions = request.app.state.sessions
-        for expired_id in [
-            key for key, (_, created_at) in sessions.items() if session_expired(created_at)
-        ]:
-            del sessions[expired_id]
+        # Se recorre una copia: otras peticiones pueden modificar el diccionario a la vez.
+        for expired_id, (_, created_at) in list(sessions.items()):
+            if session_expired(created_at):
+                sessions.pop(expired_id, None)
         session_id = secrets.token_urlsafe(32)
         sessions[session_id] = (user["id"], time.monotonic())
         response.set_cookie(

@@ -62,8 +62,6 @@ export const KanbanBoard = () => {
 
   useEffect(() => {
     let cancelled = false;
-    setSessionState("checking");
-    setErrorMessage("");
 
     const loadSession = async () => {
       try {
@@ -285,7 +283,11 @@ export const KanbanBoard = () => {
         </p>
         <button
           type="button"
-          onClick={() => setRetryCount((count) => count + 1)}
+          onClick={() => {
+            setErrorMessage("");
+            setSessionState("checking");
+            setRetryCount((count) => count + 1);
+          }}
           className="rounded-full bg-[var(--secondary-purple)] px-5 py-3 text-sm font-semibold text-white"
         >
           Reintentar

@@ -128,8 +128,10 @@ export const ChatPanel = ({ onSend }: ChatPanelProps) => {
           placeholder="Escribe una solicitud..."
           rows={3}
           maxLength={2000}
-          disabled={isSending}
-          className="w-full resize-y rounded-xl border border-[var(--stroke)] bg-white px-3 py-2 text-sm text-[var(--navy-dark)] outline-none transition placeholder:text-[var(--gray-text)] focus:border-[var(--primary-blue)] disabled:bg-[var(--surface)]"
+          // readOnly en lugar de disabled: un campo deshabilitado pierde el foco.
+          readOnly={isSending}
+          aria-busy={isSending}
+          className="w-full resize-y rounded-xl border border-[var(--stroke)] bg-white px-3 py-2 text-sm text-[var(--navy-dark)] outline-none transition placeholder:text-[var(--gray-text)] focus:border-[var(--primary-blue)] read-only:bg-[var(--surface)]"
         />
         <p className="mt-2 text-xs text-[var(--gray-text)]">
           Enter para enviar; Shift+Enter para una nueva línea.

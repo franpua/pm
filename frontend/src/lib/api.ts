@@ -36,8 +36,9 @@ const request = async <T>(
   if (!response.ok) {
     let message = `La solicitud ha fallado (${response.status}).`;
     try {
-      const body = (await response.json()) as { detail?: string };
-      if (body.detail) {
+      const body = (await response.json()) as { detail?: unknown };
+      // Los errores de validación de Pydantic (422) traen una lista en detail.
+      if (typeof body.detail === "string" && body.detail) {
         message = body.detail;
       }
     } catch {

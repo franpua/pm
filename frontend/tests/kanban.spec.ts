@@ -535,10 +535,15 @@ test("keeps the chat panel within the viewport and scrolls to the last message",
 
   const chat = page.getByRole("complementary", { name: "Chat con IA" });
   const input = chat.getByRole("textbox", { name: "Tu mensaje" });
+  // Se enfoca una sola vez: el campo debe conservar el foco tras cada envío.
+  await input.focus();
   for (let index = 0; index < 8; index += 1) {
-    await input.fill(`Mensaje ${index}`);
-    await input.press("Enter");
+    await page.keyboard.type(`Mensaje ${index}`);
+    await page.keyboard.press("Enter");
     await expect(chat.getByText(`Mensaje ${index}`, { exact: true })).toBeVisible();
+    await expect(input).toBeFocused();
+    await expect(input).toBeEditable();
+    await expect(input).toHaveValue("");
   }
 
   const chatBox = await chat.boundingBox();

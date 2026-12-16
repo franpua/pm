@@ -500,6 +500,26 @@ def test_expired_sessions_are_rejected_and_purged(
     assert len(sessions) == 1
 
 
+def test_expired_session_already_removed_by_concurrent_request_returns_401(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class ConcurrentlyPurgedSessions(dict):
+        # Simula que otra petición borra la sesión justo después de leerla.
+        def get(self, key, default=None):
+            value = super().get(key, default)
+            self.pop(key, None)
+            return value
+
+    login(client)
+    client.app.state.sessions = ConcurrentlyPurgedSessions(client.app.state.sessions)
+    monkeypatch.setattr(main_module, "SESSION_MAX_AGE", -1)
+
+    response = client.get("/api/board")
+
+    assert response.status_code == 401
+    assert client.app.state.sessions == {}
+
+
 def test_new_database_is_seeded_and_reinitialization_preserves_changes(
     client: TestClient, database_path: Path, static_dir: Path
 ) -> None:

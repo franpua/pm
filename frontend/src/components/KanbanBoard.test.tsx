@@ -146,6 +146,31 @@ describe("KanbanBoard", () => {
     expect(api.getBoard).toHaveBeenCalled();
   });
 
+  it("shows a session load error and recovers when retrying", async () => {
+    serverAuthenticated = true;
+    let resolveRetry: () => void = () => {};
+    vi.mocked(api.getBoard)
+      .mockRejectedValueOnce(new ApiError("Servidor no disponible.", 503))
+      .mockImplementationOnce(
+        () =>
+          new Promise<BoardData>((resolve) => {
+            resolveRetry = () => resolve(cloneBoard());
+          })
+      );
+    render(<KanbanBoard />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No se pudo cargar la sesión: Servidor no disponible."
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+
+    expect(await screen.findByText("Comprobando la sesión...")).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    resolveRetry();
+    expect(await screen.findByRole("heading", { name: "Tablero Kanban" })).toBeVisible();
+    expect(api.getBoard).toHaveBeenCalledTimes(2);
+  });
+
   it("saves a column rename through the backend", async () => {
     serverAuthenticated = true;
     render(<KanbanBoard />);
@@ -401,17 +426,23 @@ describe("KanbanBoard", () => {
     const input = screen.getByRole("textbox", { name: "Tu mensaje" });
     const button = screen.getByRole("button", { name: "Enviar mensaje" });
     await userEvent.type(input, "Espera la respuesta");
-    await userEvent.click(button);
+    await userEvent.keyboard("{Enter}");
 
     expect(
       await screen.findByText("El asistente está preparando una respuesta...")
     ).toBeVisible();
     expect(button).toBeDisabled();
-    expect(input).toBeDisabled();
+    expect(input).toHaveAttribute("readonly");
+    expect(input).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.type(input, " más texto");
+    expect(input).toHaveValue("Espera la respuesta");
     resolveChat({ reply: "Respuesta lista.", board: cloneBoard() });
 
     expect(await screen.findByText("Respuesta lista.")).toBeVisible();
     expect(api.chat).toHaveBeenCalledTimes(1);
+    expect(input).toHaveFocus();
+    expect(input).not.toHaveAttribute("readonly");
   });
 
   it("shows a clear error and keeps an unsaved card form open", async () => {
