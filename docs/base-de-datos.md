@@ -4,7 +4,7 @@
 
 Se propone SQLite para guardar usuarios y sus tableros Kanban. El archivo local será `data/kanban.sqlite3`, dentro del volumen `./data:/app/data` ya definido en Docker Compose. La base se inicializará al arrancar el backend si todavía no existe; los arranques posteriores conservarán los datos y no volverán a sembrar un tablero existente.
 
-El esquema estructural está en [esquema-base-datos.json](./esquema-base-datos.json). El usuario aprobó esta propuesta y está implementada en `backend/app/database.py`, con pruebas en `backend/tests/test_main.py`. El documento conserva la redacción de la propuesta original.
+El esquema estructural está en [esquema-base-datos.json](./esquema-base-datos.json). El usuario aprobó esta propuesta y está implementada en el paquete `backend/app/database/`, con pruebas en `backend/tests/test_database.py` y en las pruebas de la API. El documento conserva la redacción de la propuesta original.
 
 ## Tablas y relaciones
 
