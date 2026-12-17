@@ -24,7 +24,8 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v6
+      # setup-uv no publica etiquetas mayores (@v10): se fija el commit de la versión.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # La versión de Python sale de backend/.python-version.
       - run: uv sync --locked --group dev
       - run: uv run ruff check
@@ -68,7 +69,7 @@ jobs:
       # global-setup levanta el proyecto Compose pm-e2e (sin clave de OpenRouter).
       - run: npm run test:e2e
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           # Trazas de las pruebas fallidas (trace: "retain-on-failure").
           name: playwright-traces
