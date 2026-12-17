@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   backend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: backend
@@ -31,7 +31,7 @@ jobs:
       - run: uv run pytest
 
   frontend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: frontend
@@ -49,7 +49,9 @@ jobs:
       - run: npm run build
 
   e2e:
-    runs-on: ubuntu-latest
+    # Versión fija: Playwright 1.58 solo admite Ubuntu hasta la 24.04 y ubuntu-latest
+    # puede apuntar a una más nueva. Al actualizar Playwright se puede revisar.
+    runs-on: ubuntu-24.04
     needs: [backend, frontend]
     defaults:
       run:
