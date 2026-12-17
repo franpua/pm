@@ -3,8 +3,11 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # default es la rama principal del repositorio; main se mantiene por si se renombra.
+    branches: [default, main]
   pull_request:
+  # Permite lanzarla a mano desde la pestaña Actions de GitHub.
+  workflow_dispatch:
 
 permissions:
   contents: read
