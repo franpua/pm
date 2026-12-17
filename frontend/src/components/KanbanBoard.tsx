@@ -48,6 +48,8 @@ export const KanbanBoard = () => {
   const [errorMessage, setErrorMessage] = useState("");
   const [authNotice, setAuthNotice] = useState("");
   const [pendingMutations, setPendingMutations] = useState(0);
+  const [isChatPending, setIsChatPending] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
   const mutationQueue = useRef<Promise<void>>(Promise.resolve());
 
@@ -161,13 +163,20 @@ export const KanbanBoard = () => {
 
   const handleLogout = async () => {
     setErrorMessage("");
+    setIsLoggingOut(true);
     try {
+      // Los cambios en cola se guardan antes de cerrar la sesión; si no, se
+      // ejecutarían sin sesión y mostrarían un falso aviso de caducidad.
+      await mutationQueue.current;
       await api.logout();
       setBoard(null);
       setUsername("");
+      setAuthNotice("");
       setSessionState("signed-out");
     } catch (error) {
       setErrorMessage(getErrorMessage(error));
+    } finally {
+      setIsLoggingOut(false);
     }
   };
 
@@ -239,6 +248,7 @@ export const KanbanBoard = () => {
   const handleChat = async (message: string, history: ChatMessage[]) => {
     setErrorMessage("");
     setPendingMutations((count) => count + 1);
+    setIsChatPending(true);
     const result = mutationQueue.current.then(async () => {
       const response = await api.chat(message, history);
       setBoard(response.board);
@@ -262,6 +272,7 @@ export const KanbanBoard = () => {
       throw error;
     } finally {
       setPendingMutations((count) => count - 1);
+      setIsChatPending(false);
     }
   };
 
@@ -339,9 +350,10 @@ export const KanbanBoard = () => {
             <button
               type="button"
               onClick={() => void handleLogout()}
-              className="rounded-full border border-[var(--stroke)] px-4 py-2 text-sm font-semibold text-[var(--gray-text)] transition hover:border-[var(--primary-blue)] hover:text-[var(--navy-dark)]"
+              disabled={isLoggingOut}
+              className="rounded-full border border-[var(--stroke)] px-4 py-2 text-sm font-semibold text-[var(--gray-text)] transition hover:border-[var(--primary-blue)] hover:text-[var(--navy-dark)] disabled:cursor-wait disabled:opacity-60"
             >
-              Cerrar sesión
+              {isLoggingOut ? "Cerrando sesión..." : "Cerrar sesión"}
             </button>
           </div>
           <div className="flex flex-wrap items-center gap-4">
@@ -364,7 +376,11 @@ export const KanbanBoard = () => {
         )}
         {pendingMutations > 0 && (
           <p role="status" className="text-sm text-[var(--gray-text)]">
-            Guardando cambios...
+            {isChatPending
+              ? "Esperando la respuesta del asistente; podrás mover tarjetas cuando termine."
+              : isLoggingOut
+                ? "Guardando cambios antes de cerrar la sesión..."
+                : "Guardando cambios..."}
           </p>
         )}
 

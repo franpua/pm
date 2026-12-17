@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -135,6 +136,49 @@ describe("KanbanBoard", () => {
     expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
     expect(api.logout).toHaveBeenCalled();
     expect(screen.queryByTestId(/column-/i)).not.toBeInTheDocument();
+  });
+
+  it("saves pending changes before logging out without a false expiry notice", async () => {
+    serverAuthenticated = true;
+    let finishRename: () => void = () => {};
+    vi.mocked(api.renameColumn).mockImplementationOnce(
+      (columnId, title) =>
+        new Promise<BoardData>((resolve, reject) => {
+          finishRename = () => {
+            if (!serverAuthenticated) {
+              reject(new ApiError("Inicia sesión para continuar.", 401));
+              return;
+            }
+            serverBoard.columns.find(({ id }) => id === columnId)!.title = title;
+            resolve(cloneBoard());
+          };
+        })
+    );
+    render(<KanbanBoard />);
+    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    const input = within(screen.getAllByTestId(/column-/i)[0]).getByLabelText(
+      "Nombre de la columna"
+    );
+    await userEvent.clear(input);
+    await userEvent.type(input, "Prioridades");
+    fireEvent.blur(input);
+
+    await userEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+
+    expect(
+      screen.getByRole("button", { name: "Cerrando sesión..." })
+    ).toBeDisabled();
+    expect(
+      screen.getByText("Guardando cambios antes de cerrar la sesión...")
+    ).toBeVisible();
+    expect(api.logout).not.toHaveBeenCalled();
+
+    finishRename();
+
+    expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
+    expect(api.logout).toHaveBeenCalledTimes(1);
+    expect(serverBoard.columns[0].title).toBe("Prioridades");
+    expect(screen.queryByText(/La sesión ha expirado/)).not.toBeInTheDocument();
   });
 
   it("restores the server session and board when reloaded", async () => {
@@ -377,6 +421,23 @@ describe("KanbanBoard", () => {
     ]);
   });
 
+  it("does not send the chat message while an IME composition is active", async () => {
+    serverAuthenticated = true;
+    render(<KanbanBoard />);
+    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    const input = screen.getByRole("textbox", { name: "Tu mensaje" });
+    await userEvent.type(input, "にほんご");
+
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    // El envío llega a api.chat de forma asíncrona (tras la cola de cambios).
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(api.chat).not.toHaveBeenCalled();
+    expect(input).toHaveValue("にほんご");
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(api.chat).toHaveBeenCalledWith("にほんご", []));
+  });
+
   it("shows a recoverable chat error and keeps the draft for retry", async () => {
     serverAuthenticated = true;
     vi.mocked(api.chat)
@@ -432,6 +493,11 @@ describe("KanbanBoard", () => {
       await screen.findByText("El asistente está preparando una respuesta...")
     ).toBeVisible();
     expect(button).toBeDisabled();
+    expect(
+      screen.getByText(
+        "Esperando la respuesta del asistente; podrás mover tarjetas cuando termine."
+      )
+    ).toBeVisible();
     expect(input).toHaveAttribute("readonly");
     expect(input).toHaveFocus();
     await userEvent.keyboard("{Enter}");

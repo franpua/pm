@@ -11,9 +11,22 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.18,<3",
     "pytest>=8.3,<9",
+    "ruff>=0.14,<1",
 ]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py313"
+
+[tool.ruff.lint]
+# Reglas por defecto más bugbear, modernización, simplificación, async y seguridad.
+select = ["E4", "E7", "E9", "F", "B", "UP", "SIM", "ASYNC", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+# assert es la forma normal de comprobar en pytest.
+"tests/**" = ["S101"]

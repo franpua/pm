@@ -23,7 +23,7 @@ El frontend es una aplicación Next.js con App Router y TypeScript. La ruta `src
 - Ejecutar los comandos desde `frontend/`.
 - `npm run lint`: ESLint.
 - `npm run test:unit`: pruebas unitarias Vitest.
-- `npm run test:e2e`: pruebas Playwright; levantan y eliminan un contenedor aislado con base efímera (requiere Docker).
+- `npm run test:e2e`: pruebas Playwright; levantan y eliminan un contenedor aislado con base efímera (requiere Docker). Antes de cada prueba se reinicia esa base (`tests/e2e-compose.ts`), así que cada prueba parte del tablero inicial y puede ejecutarse sola.
 - `npm run build`: compilación de Next.js.
 
 Al modificar el tablero, mantener el modelo en `src/lib/kanban.ts` cuando corresponda y enviar los cambios persistentes mediante `src/lib/api.ts`; cubrirlos con pruebas. Next.js usa exportación estática (`output: "export"`); la imagen compila el sitio y FastAPI sirve `out/` desde `/`. Validar también contra el contenedor, no solo con el servidor de desarrollo. Playwright usa por defecto el contenedor aislado de `compose.e2e.yaml` en `http://127.0.0.1:8001`; con `PLAYWRIGHT_BASE_URL` usa un servidor ya en marcha y modifica su base de datos. Mantener la paleta y las convenciones visuales existentes en `src/app/globals.css`.

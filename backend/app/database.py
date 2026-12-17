@@ -11,7 +11,7 @@ from app.security import hash_password
 ROOT_DIR = Path(__file__).resolve().parents[2]
 DEFAULT_DATABASE_PATH = ROOT_DIR / "data" / "kanban.sqlite3"
 DEMO_USERNAME = "usuario"
-DEMO_PASSWORD = "contraseña"
+DEMO_PASSWORD = "contraseña"  # noqa: S105 - credencial pública de demostración (AGENTS.md)
 DEMO_USER_ID = "demo-user"
 DEMO_BOARD_ID = "board-demo"
 
@@ -260,23 +260,27 @@ def create_card(
     return card_id
 
 
+EDITABLE_CARD_FIELDS = frozenset({"title", "details"})
+
+
 def update_card(
     connection: sqlite3.Connection,
     board_id: str,
     card_id: str,
     changes: dict[str, str],
 ) -> bool:
+    # Los nombres de campo se interpolan en el SQL: solo se admiten los conocidos.
+    if not changes:
+        raise ValueError("Indica algún campo para editar.")
+    unknown_fields = set(changes) - EDITABLE_CARD_FIELDS
+    if unknown_fields:
+        raise ValueError(f"Campos no editables: {', '.join(sorted(unknown_fields))}.")
     assignments = ", ".join(f"{field} = ?" for field in changes)
-    result = connection.execute(
-        f"""
-        UPDATE cards
-        SET {assignments}
-        WHERE id = ? AND column_id IN (
-            SELECT id FROM columns WHERE board_id = ?
-        )
-        """,
-        [*changes.values(), card_id, board_id],
+    query = (
+        f"UPDATE cards SET {assignments} "  # noqa: S608 - campos validados arriba
+        "WHERE id = ? AND column_id IN (SELECT id FROM columns WHERE board_id = ?)"
     )
+    result = connection.execute(query, [*changes.values(), card_id, board_id])
     return result.rowcount > 0
 
 

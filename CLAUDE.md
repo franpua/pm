@@ -15,12 +15,13 @@ Backend (desde `backend/`):
 - `uv sync --group dev`
 - `uv run uvicorn app.main:app --reload`
 - `uv run pytest` — una sola prueba: `uv run pytest tests/test_main.py::nombre_de_prueba`
+- `uv run ruff check` (configuración en `pyproject.toml`)
 
 Frontend (desde `frontend/`):
 
 - `npm run lint`, `npm run build`
 - `npm run test:unit` — una sola prueba: `npx vitest run src/lib/kanban.test.ts -t "nombre"`
-- `npm run test:e2e` — requiere Docker. `tests/global-setup.ts` levanta un proyecto Compose aislado (`pm-e2e`, `compose.yaml` + `compose.e2e.yaml`, puerto 8001, base efímera sin volumen y sin clave de OpenRouter) y lo elimina al terminar; nunca toca `data/kanban.sqlite3`. Las pruebas comparten estado en orden dentro de una ejecución y asumen el tablero inicial. Con `PLAYWRIGHT_BASE_URL` se usa un servidor existente y se modifica su base.
+- `npm run test:e2e` — requiere Docker. `tests/global-setup.ts` levanta un proyecto Compose aislado (`pm-e2e`, `compose.yaml` + `compose.e2e.yaml`, puerto 8001, base efímera sin volumen y sin clave de OpenRouter) y lo elimina al terminar; nunca toca `data/kanban.sqlite3`. Antes de cada prueba, `tests/e2e-compose.ts` borra y vuelve a sembrar la base efímera del contenedor (`docker compose exec`), así que todas parten del tablero inicial y no dependen del orden; por eso Playwright usa un solo worker. Con `PLAYWRIGHT_BASE_URL` se usa un servidor existente: no se reinicia, las pruebas comparten estado en orden y se modifica su base.
 
 ## Arquitectura
 

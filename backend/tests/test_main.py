@@ -1,3 +1,4 @@
+import asyncio
 import json
 import sqlite3
 from collections.abc import Callable, Iterator
@@ -11,7 +12,13 @@ from fastapi.testclient import TestClient
 from app import chat as chat_module
 from app import main as main_module
 from app import openrouter
-from app.database import DEMO_PASSWORD, DEMO_USERNAME, connect, initialize_database
+from app.database import (
+    DEMO_PASSWORD,
+    DEMO_USERNAME,
+    connect,
+    initialize_database,
+    update_card,
+)
 from app.main import SESSION_COOKIE, create_app
 from app.security import hash_password, verify_password
 
@@ -651,9 +658,8 @@ def test_routes_return_404_when_user_has_no_board(
     client: TestClient, database_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     login(client)
-    with closing(connect(database_path)) as connection:
-        with connection:
-            connection.execute("DELETE FROM boards")
+    with closing(connect(database_path)) as connection, connection:
+        connection.execute("DELETE FROM boards")
     mock_chat_output(monkeypatch, {"reply": "Hola."})
 
     responses = [
@@ -733,6 +739,56 @@ def test_chat_move_that_fails_on_apply_returns_502_without_changes(
     assert client.get("/api/board").json() == board
 
 
+def test_chat_runs_database_calls_outside_the_event_loop(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    login(client)
+    mock_chat_output(monkeypatch, {"reply": "Sin cambios.", "actions": []})
+    calls_in_event_loop: dict[str, bool] = {}
+
+    def record(name: str, function: Callable[..., object]) -> Callable[..., object]:
+        def wrapper(*args: object) -> object:
+            try:
+                asyncio.get_running_loop()
+                calls_in_event_loop[name] = True
+            except RuntimeError:
+                calls_in_event_loop[name] = False
+            return function(*args)
+
+        return wrapper
+
+    monkeypatch.setattr(
+        main_module, "load_board", record("load_board", main_module.load_board)
+    )
+    monkeypatch.setattr(
+        main_module,
+        "apply_chat_actions",
+        record("apply_chat_actions", main_module.apply_chat_actions),
+    )
+
+    response = client.post("/api/chat", json={"message": "Hola"})
+
+    assert response.status_code == 200
+    assert calls_in_event_loop == {"load_board": False, "apply_chat_actions": False}
+
+
+def test_update_card_only_accepts_known_fields(database_path: Path) -> None:
+    initialize_database(database_path)
+    with closing(connect(database_path)) as connection:
+        board_id = connection.execute("SELECT id FROM boards").fetchone()["id"]
+        with pytest.raises(ValueError, match="Campos no editables: column_id"):
+            update_card(
+                connection, board_id, "card-1", {"title": "X", "column_id": "col-done"}
+            )
+        with pytest.raises(ValueError, match="Indica algún campo"):
+            update_card(connection, board_id, "card-1", {})
+        assert update_card(connection, board_id, "card-1", {"details": "Nuevo"})
+        details = connection.execute(
+            "SELECT details FROM cards WHERE id = 'card-1'"
+        ).fetchone()["details"]
+        assert details == "Nuevo"
+
+
 def test_database_constraints_and_foreign_keys(database_path: Path) -> None:
     initialize_database(database_path)
     with closing(connect(database_path)) as connection:
@@ -756,3 +812,25 @@ def test_passwords_are_stored_as_scrypt_hashes() -> None:
     assert password_hash != DEMO_PASSWORD
     assert verify_password(DEMO_PASSWORD, password_hash)
     assert not verify_password("incorrecta", password_hash)
+
+
+@pytest.mark.parametrize(
+    "password_hash",
+    ["", "scrypt", "scrypt$abc", "scrypt$zz$00", "scrypt$00$zz", "scrypt$00$"],
+)
+def test_malformed_password_hash_is_rejected_without_error(password_hash: str) -> None:
+    assert not verify_password(DEMO_PASSWORD, password_hash)
+
+
+def test_login_with_corrupted_password_hash_returns_401(
+    client: TestClient, database_path: Path
+) -> None:
+    with closing(connect(database_path)) as connection, connection:
+        connection.execute("UPDATE users SET password_hash = 'corrupto'")
+
+    response = client.post(
+        "/api/auth/login",
+        json={"username": DEMO_USERNAME, "password": DEMO_PASSWORD},
+    )
+
+    assert response.status_code == 401

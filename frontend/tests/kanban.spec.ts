@@ -1,4 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
+import { resetE2EDatabase, usesIsolatedContainer } from "./e2e-compose";
+
+// Cada prueba parte del tablero inicial, así no dependen del orden.
+test.beforeEach(() => {
+  if (usesIsolatedContainer) {
+    resetE2EDatabase();
+  }
+});
 
 const login = async (page: Page) => {
   await page.getByLabel("Usuario").fill("usuario");
@@ -6,12 +14,28 @@ const login = async (page: Page) => {
   await page.getByRole("button", { name: "Entrar" }).click();
 };
 
+// Antes de arrastrar: sin cambios guardándose (el arrastre está bloqueado
+// mientras tanto) y dos fotogramas para que dnd-kit procese el último render.
+const waitForBoardIdle = async (page: Page) => {
+  await expect(page.getByText("Guardando cambios...")).toBeHidden();
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      )
+  );
+};
+
 const dragCardTo = async (
   page: Page,
   cardId: string,
   targetCardId: string,
-  verticalPosition: "top" | "bottom"
+  verticalPosition: "top" | "bottom",
+  { waitForIdle = true } = {}
 ) => {
+  if (waitForIdle) {
+    await waitForBoardIdle(page);
+  }
   const card = page.getByTestId(`card-${cardId}`);
   const target = page.getByTestId(`card-${targetCardId}`);
   await card.scrollIntoViewIfNeeded();
@@ -42,6 +66,7 @@ const dragCardToEmptyColumn = async (
   cardId: string,
   columnId: string
 ) => {
+  await waitForBoardIdle(page);
   const card = page.getByTestId(`card-${cardId}`);
   const column = page.getByTestId(`column-${columnId}`);
   await card.scrollIntoViewIfNeeded();
@@ -447,7 +472,8 @@ test("does not start a new drag while a move is still being saved", async ({
 
   await dragCardTo(page, first, second, "bottom");
   await expect(page.getByText("Guardando cambios...")).toBeVisible();
-  await dragCardTo(page, second, first, "top");
+  // Este arrastre ocurre a propósito mientras se guarda el anterior.
+  await dragCardTo(page, second, first, "top", { waitForIdle: false });
   releaseMove();
 
   await expect(page.getByText("Guardando cambios...")).toBeHidden();

@@ -16,7 +16,7 @@ No hay fallos graves. Lo más relevante es una condición de carrera en las sesi
 
 | Comprobación | Resultado |
 | --- | --- |
-| `uv run pytest` (backend) | 32 pruebas correctas; 1 aviso de obsolescencia de Starlette |
+| `uv run pytest` (backend) | 32 pruebas correctas; 1 aviso de obsolescencia de Starlette (resuelto en el hallazgo 9) |
 | `npm run lint` (frontend) | Sin errores ni avisos |
 | `npx tsc --noEmit` (frontend) | Sin errores |
 | `npm run test:unit` (frontend) | 21 pruebas correctas |
@@ -33,18 +33,18 @@ No hay fallos graves. Lo más relevante es una condición de carrera en las sesi
 | --- | --- | --- | --- |
 | 1 | Media (resuelto) | Sesiones | Condición de carrera entre hilos al eliminar sesiones caducadas: puede producir un 500 (`KeyError` o `RuntimeError`). |
 | 2 | Media (resuelto) | Dependencias | `next` 16.1.6 tiene avisos críticos y altos; hay corrección compatible (16.5.1). |
-| 3 | Baja | Backend | `POST /api/chat` es asíncrona y ejecuta SQLite síncrono en el bucle de eventos. |
+| 3 | Baja (resuelto) | Backend | `POST /api/chat` es asíncrona y ejecuta SQLite síncrono en el bucle de eventos. |
 | 4 | Baja (resuelto) | Frontend | Los errores 422 de Pydantic se muestran como "[object Object]". |
 | 5 | Baja (resuelto) | Accesibilidad | El campo del chat se deshabilita al enviar y pierde el foco. |
-| 6 | Baja | Frontend | Las operaciones en cola tras cerrar sesión muestran "La sesión ha expirado". |
-| 7 | Baja | UX | El arrastre queda bloqueado sin explicación mientras el chat espera respuesta (hasta 30 s). |
-| 8 | Baja | Backend | `update_card` construye el SQL con los nombres de campo mediante f-string. |
-| 9 | Baja | Entorno | Las pruebas locales usan Python 3.15 y el contenedor 3.13; `TestClient` avisa de una dependencia obsoleta. |
-| 10 | Baja | Seguridad | Notas de seguridad para uso local: enumeración de usuarios por tiempo, sin límite de intentos, cierre de sesión falsificable desde otro puerto de `localhost`, sin cabeceras de seguridad. |
-| 11 | Baja | Pruebas | Las pruebas E2E comparten estado en orden; un fallo intermedio provoca fallos en cascada. |
-| 12 | Baja | Mantenimiento | `POST /api/ai/check` es un diagnóstico de la Parte 8 que la interfaz no usa. |
-| 13 | Mínima | Mantenimiento | Sin linter de backend ni integración continua; detalles menores de estilo. |
-| 14 | Mínima | Robustez | `verify_password` lanza un 500 si el hash almacenado está mal formado. |
+| 6 | Baja (resuelto) | Frontend | Las operaciones en cola tras cerrar sesión muestran "La sesión ha expirado". |
+| 7 | Baja (resuelto) | UX | El arrastre queda bloqueado sin explicación mientras el chat espera respuesta (hasta 30 s). |
+| 8 | Baja (resuelto) | Backend | `update_card` construye el SQL con los nombres de campo mediante f-string. |
+| 9 | Baja (resuelto) | Entorno | Las pruebas locales usan Python 3.15 y el contenedor 3.13; `TestClient` avisa de una dependencia obsoleta. |
+| 10 | Baja (resuelto) | Seguridad | Notas de seguridad para uso local: enumeración de usuarios por tiempo, sin límite de intentos, cierre de sesión falsificable desde otro puerto de `localhost`, sin cabeceras de seguridad. |
+| 11 | Baja (resuelto) | Pruebas | Las pruebas E2E comparten estado en orden; un fallo intermedio provoca fallos en cascada. |
+| 12 | Baja (resuelto) | Mantenimiento | `POST /api/ai/check` es un diagnóstico de la Parte 8 que la interfaz no usa. |
+| 13 | Mínima (resuelto) | Mantenimiento | Sin linter de backend ni integración continua; detalles menores de estilo. |
+| 14 | Mínima (resuelto) | Robustez | `verify_password` lanza un 500 si el hash almacenado está mal formado. |
 
 ## Hallazgos detallados
 
@@ -79,13 +79,15 @@ Acción: actualizar `next` y `eslint-config-next` a 16.5.x (`npm audit fix` lo p
 
 Resolución (16 de diciembre de 2026): `next` y `eslint-config-next` actualizados a 16.5.2 (la más reciente de la rama 16, publicada después de la revisión) y `npm audit fix` aplicado a las dependencias indirectas (`js-yaml`, `minimatch`, `semver` y otras). `npm audit`, incluidas las dependencias de desarrollo, informa de 0 vulnerabilidades. La nueva configuración de ESLint activa la regla `react-hooks/set-state-in-effect`, que señalaba el reinicio del estado de sesión dentro del efecto de carga en `KanbanBoard.tsx`; ese reinicio se ha movido al botón "Reintentar" (el estado inicial ya era el mismo) y se ha añadido una prueba unitaria del reintento, que antes no estaba cubierto. Lint, tipos, compilación, 22 pruebas unitarias y 12 E2E correctas.
 
-### 3. Baja: SQLite síncrono en el bucle de eventos del chat
+### 3. Baja: SQLite síncrono en el bucle de eventos del chat (resuelto)
 
 Archivo: `backend/app/main.py:148-176`.
 
 `chat` es `async` porque espera a OpenRouter, pero llama directamente a `load_board` y `apply_chat_actions`, que son síncronas. `apply_chat_actions` abre `BEGIN IMMEDIATE`; si otra escritura tiene el bloqueo, SQLite espera hasta 5 segundos (tiempo por defecto) y durante ese tiempo el bucle de eventos queda bloqueado para todas las peticiones. Las rutas síncronas no tienen el problema porque FastAPI las ejecuta en el pool de hilos.
 
 Con un solo usuario y escrituras muy cortas el efecto es casi imperceptible. Acción: ejecutar esas dos llamadas con `await run_in_threadpool(...)` (de `starlette.concurrency`).
+
+Resolución (16 de diciembre de 2026): aplicada la acción (la conexión ya usaba `check_same_thread=False`). La prueba `test_chat_runs_database_calls_outside_the_event_loop` comprueba que ninguna de las dos llamadas se ejecuta con un bucle de eventos activo (falla con el código anterior). Verificado también contra el contenedor con una llamada real a OpenRouter.
 
 ### 4. Baja: errores 422 de Pydantic mostrados como "[object Object]" (resuelto)
 
@@ -109,7 +111,7 @@ Acción: usar `readOnly={isSending}` (mantiene el foco e impide editar) o devolv
 
 Resolución (16 de diciembre de 2026): el `textarea` usa `readOnly` y `aria-busy` mientras se envía. La prueba unitaria de envío comprueba que el campo conserva el foco, no admite cambios ni un segundo envío y vuelve a ser editable; la prueba E2E del chat enfoca el campo una sola vez y envía ocho mensajes solo con el teclado (falla con el código anterior en Chromium, porque jsdom no reproduce la pérdida de foco).
 
-### 6. Baja: aviso de sesión caducada falso tras cerrar sesión
+### 6. Baja: aviso de sesión caducada falso tras cerrar sesión (resuelto)
 
 Archivo: `frontend/src/components/KanbanBoard.tsx:164` y cola de `runMutation` (`:136-162`).
 
@@ -117,7 +119,9 @@ Archivo: `frontend/src/components/KanbanBoard.tsx:164` y cola de `runMutation` (
 
 Acción: en `handleLogout`, esperar a `mutationQueue.current` antes de llamar a `api.logout()` (o deshabilitar "Cerrar sesión" mientras `pendingMutations > 0`).
 
-### 7. Baja: arrastre bloqueado sin explicación durante el chat
+Resolución (16 de diciembre de 2026): `handleLogout` espera a `mutationQueue.current` antes de llamar a `api.logout()`. Mientras espera, el botón se deshabilita con el texto "Cerrando sesión..." y el estado muestra "Guardando cambios antes de cerrar la sesión...". Prueba unitaria nueva: con un renombrado pendiente, el cierre no llama a `logout` hasta que el cambio se guarda, el cambio persiste y no aparece el aviso de caducidad (falla sin la espera).
+
+### 7. Baja: arrastre bloqueado sin explicación durante el chat (resuelto)
 
 Archivo: `frontend/src/components/KanbanBoard.tsx:243` y `:384`.
 
@@ -125,7 +129,9 @@ Archivo: `frontend/src/components/KanbanBoard.tsx:243` y `:384`.
 
 Acción: mantener el bloqueo y mostrar un texto específico mientras el chat está pendiente (por ejemplo, "Esperando la respuesta del asistente..."), o documentar el comportamiento.
 
-### 8. Baja: SQL construido con los nombres de campo
+Resolución (16 de diciembre de 2026): se mantiene el bloqueo y, mientras el chat está pendiente, el estado muestra "Esperando la respuesta del asistente; podrás mover tarjetas cuando termine.". La prueba unitaria de envío del chat comprueba el texto.
+
+### 8. Baja: SQL construido con los nombres de campo (resuelto)
 
 Archivo: `backend/app/database.py:269-279`.
 
@@ -133,7 +139,9 @@ Archivo: `backend/app/database.py:269-279`.
 
 Acción: validar dentro de la función que las claves pertenecen a `{"title", "details"}` y lanzar `ValueError` si no.
 
-### 9. Baja: versiones de Python distintas y dependencia de pruebas obsoleta
+Resolución (16 de diciembre de 2026): `update_card` valida las claves contra `EDITABLE_CARD_FIELDS` y rechaza también un diccionario vacío (que generaría SQL inválido); la línea interpolada lleva `noqa: S608` justificado. La prueba `test_update_card_only_accepts_known_fields` pasa un campo `column_id`: con el código anterior la función lo aceptaba e intentaba mover la tarjeta en SQL. El backend tiene ahora 35 pruebas.
+
+### 9. Baja: versiones de Python distintas y dependencia de pruebas obsoleta (resuelto)
 
 Archivos: `backend/pyproject.toml` (`requires-python = ">=3.12"`), `Dockerfile:9` (imagen `python3.13`).
 
@@ -142,7 +150,9 @@ Archivos: `backend/pyproject.toml` (`requires-python = ">=3.12"`), `Dockerfile:9
 
 Acciones: fijar la versión local con `backend/.python-version` (3.13) o subir la imagen a la misma versión; añadir `httpx2` al grupo `dev` cuando sea compatible con el resto de dependencias.
 
-### 10. Baja: notas de seguridad para uso local
+Resolución (16 de diciembre de 2026): `backend/.python-version` fija 3.13; el entorno local se ha recreado con Python 3.13.18 (el contenedor usa 3.13.11, misma versión menor). `httpx2` (>=2.18,<3) añadido al grupo `dev`: `TestClient` lo usa y el aviso de obsolescencia desaparece (las pruebas pasan con `-W error::DeprecationWarning`). La aplicación sigue usando `httpx` en producción. Nota en `backend/AGENTS.md` para mantener alineadas ambas versiones.
+
+### 10. Baja: notas de seguridad para uso local (resuelto)
 
 Ninguna es explotable de forma relevante en el uso previsto (un usuario, aplicación en `127.0.0.1`), pero conviene conocerlas antes de exponer la aplicación:
 
@@ -154,7 +164,9 @@ Ninguna es explotable de forma relevante en el uso previsto (un usuario, aplicac
 
 Acción: dejarlo documentado en el README como limitación del MVP; aplicar las mitigaciones solo si la aplicación deja de ser local.
 
-### 11. Baja: pruebas E2E dependientes del orden
+Resolución (16 de diciembre de 2026): documentado en la sección "Limitaciones de seguridad" del README. No se ha aplicado ninguna mitigación, según la acción propuesta.
+
+### 11. Baja: pruebas E2E dependientes del orden (resuelto)
 
 Archivo: `frontend/tests/kanban.spec.ts`.
 
@@ -162,24 +174,32 @@ Las 12 pruebas comparten la base del contenedor aislado y cada una parte del est
 
 Acción: añadir un reinicio del tablero entre pruebas (por ejemplo, una ruta de prueba habilitada solo en `compose.e2e.yaml`, o recrear el contenedor por archivo) o, como mínimo, que cada prueba localice las tarjetas por su estado actual en lugar de asumir el inicial.
 
-### 12. Baja: endpoint de diagnóstico sin uso
+Resolución (16 de diciembre de 2026): `tests/e2e-compose.ts` reinicia la base antes de cada prueba con `docker compose exec` en el proyecto `pm-e2e`: borra la base efímera y vuelve a sembrarla con `initialize_database` (se niega a actuar fuera de `/tmp`). No se añade ninguna ruta de prueba al backend. Con `PLAYWRIGHT_BASE_URL` no se reinicia. Playwright usa `workers: 1` porque todas las pruebas comparten el contenedor. Al aislarlas apareció una inestabilidad previa: los helpers de arrastre podían empezar antes de que dnd-kit procesara el último render y el arrastre no se activaba (1 de cada 5 ejecuciones); ahora esperan a que no haya cambios guardándose y a dos fotogramas, salvo en la prueba que arrastra a propósito durante un guardado. Verificado con `--repeat-each=3` (36 de 36).
+
+### 12. Baja: endpoint de diagnóstico sin uso (resuelto)
 
 Archivo: `backend/app/main.py:131-145`.
 
 `POST /api/ai/check` (la pregunta "2+2" de la Parte 8) está documentado y probado, pero la interfaz no lo usa y cada llamada consume cuota de OpenRouter. Acción: mantenerlo como diagnóstico documentado o eliminarlo junto con sus 6 pruebas.
 
-### 13. Mínima: herramientas y estilo
+Resolución (16 de diciembre de 2026): se mantiene como diagnóstico manual; `backend/AGENTS.md` indica que la interfaz no lo usa y que cada llamada consume cuota.
+
+### 13. Mínima: herramientas y estilo (resuelto)
 
 - El backend no tiene linter ni comprobación de tipos configurados. `uvx ruff check` solo encuentra el import de `Iterator` desde `typing` en lugar de `collections.abc` (`backend/app/main.py:7`). Acción: añadir `ruff` al grupo `dev` con una configuración mínima.
 - No hay integración continua. Acción: un flujo de GitHub Actions que ejecute pytest, lint, tipos, pruebas unitarias y compilación (las E2E requieren Docker y pueden ir en un trabajo aparte).
 - El límite de 20 mensajes del historial se aplica dos veces (`ChatPanel.tsx:34` y `api.ts:97`). Acción: dejarlo en un solo sitio.
 - `ChatPanel` envía con Enter aunque haya una composición de IME en curso. Acción: ignorar la tecla si `event.nativeEvent.isComposing`.
 
-### 14. Mínima: hash de contraseña mal formado
+Resolución (16 de diciembre de 2026): `ruff` en el grupo `dev` con las reglas E4, E7, E9, F, B, UP, SIM, ASYNC y S (`S101` ignorada en las pruebas; la contraseña de demostración y el SQL validado llevan `noqa` justificado); `ruff check` pasa sin avisos. Flujo `.github/workflows/ci.yml` con trabajos de backend, frontend y E2E (este último sube las trazas si falla); no se ha ejecutado todavía en GitHub. El límite del historial queda solo en `api.ts` (`MAX_CHAT_HISTORY`). Enter ignora las composiciones IME, con prueba unitaria que falla sin la comprobación.
+
+### 14. Mínima: hash de contraseña mal formado (resuelto)
 
 Archivo: `backend/app/security.py:23`.
 
 Si `password_hash` no tiene tres partes separadas por `$` o no es hexadecimal, `split` o `bytes.fromhex` lanzan `ValueError` y el login devuelve 500. Solo ocurriría con datos corruptos en la base. Acción: capturar `ValueError` y devolver `False`.
+
+Resolución (16 de diciembre de 2026): aplicada la acción. Pruebas nuevas para seis hashes mal formados y para un login con hash corrupto (401); fallan con el código anterior. El backend tiene ahora 42 pruebas.
 
 ## Plan de acción
 
@@ -188,10 +208,10 @@ Por prioridad:
 1. Hecho: corregir la carrera de sesiones (hallazgo 1).
 2. Hecho: actualizar `next` (16.5.2) y ejecutar `npm audit fix` (hallazgo 2).
 3. Hecho: corregir el mensaje de los errores 422 (hallazgo 4) y el foco del chat (hallazgo 5).
-4. Esperar a la cola antes de cerrar sesión (hallazgo 6) y aclarar el bloqueo del arrastre durante el chat (hallazgo 7).
-5. Mover las llamadas SQLite del chat al pool de hilos (hallazgo 3) y validar las claves de `update_card` (hallazgo 8).
-6. Alinear la versión de Python local con la del contenedor (hallazgo 9).
-7. Opcional: notas de seguridad en el README (hallazgo 10), aislamiento de las pruebas E2E (hallazgo 11), decidir sobre `/api/ai/check` (hallazgo 12), ruff e integración continua (hallazgo 13) y robustez de `verify_password` (hallazgo 14).
+4. Hecho: esperar a la cola antes de cerrar sesión (hallazgo 6) y aclarar el bloqueo del arrastre durante el chat (hallazgo 7).
+5. Hecho: mover las llamadas SQLite del chat al pool de hilos (hallazgo 3) y validar las claves de `update_card` (hallazgo 8).
+6. Hecho: alinear la versión de Python local con la del contenedor (hallazgo 9).
+7. Hecho: notas de seguridad en el README (hallazgo 10), aislamiento de las pruebas E2E (hallazgo 11), decidir sobre `/api/ai/check` (hallazgo 12), ruff e integración continua (hallazgo 13) y robustez de `verify_password` (hallazgo 14).
 
 ## Aspectos positivos
 

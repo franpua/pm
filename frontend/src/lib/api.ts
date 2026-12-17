@@ -10,6 +10,9 @@ export type ChatResponse = {
   board: BoardData;
 };
 
+// El backend acepta como máximo 20 mensajes previos (ChatRequest.history).
+export const MAX_CHAT_HISTORY = 20;
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -95,6 +98,6 @@ export const api = {
   chat: (message: string, history: ChatMessage[]) =>
     request<ChatResponse>(
       "/api/chat",
-      jsonRequest("POST", { message, history: history.slice(-20) })
+      jsonRequest("POST", { message, history: history.slice(-MAX_CHAT_HISTORY) })
     ),
 };

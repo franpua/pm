@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, MAX_CHAT_HISTORY } from "@/lib/api";
 import { initialData } from "@/test/board";
 
 describe("api.chat", () => {
@@ -29,7 +29,7 @@ describe("api.chat", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: "Consulta actual",
-          history: history.slice(-20),
+          history: history.slice(-MAX_CHAT_HISTORY),
         }),
       })
     );

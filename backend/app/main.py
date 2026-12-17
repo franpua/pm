@@ -2,14 +2,16 @@ import logging
 import secrets
 import sqlite3
 import time
+from collections.abc import Iterator
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
-from typing import Annotated, Iterator
+from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from app.chat import InvalidChatActions, apply_chat_actions
 from app.database import (
@@ -151,7 +153,9 @@ def create_app(
         user_id: Annotated[str, Depends(get_current_user_id)],
         connection: Annotated[sqlite3.Connection, Depends(get_connection)],
     ) -> dict[str, object]:
-        board = load_board(connection, user_id)
+        # La ruta es async para esperar a OpenRouter; las llamadas a SQLite son
+        # bloqueantes (BEGIN IMMEDIATE puede esperar un bloqueo) y van al pool de hilos.
+        board = await run_in_threadpool(load_board, connection, user_id)
         try:
             raw_output = await complete_chat(
                 payload.message, payload.history, board
@@ -171,8 +175,8 @@ def create_app(
             ) from error
 
         try:
-            updated_board = apply_chat_actions(
-                connection, user_id, output.actions
+            updated_board = await run_in_threadpool(
+                apply_chat_actions, connection, user_id, output.actions
             )
         except InvalidChatActions as error:
             raise HTTPException(status_code=502, detail=str(error)) from error

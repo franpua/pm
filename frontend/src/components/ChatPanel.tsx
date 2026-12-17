@@ -31,7 +31,7 @@ export const ChatPanel = ({ onSend }: ChatPanelProps) => {
     setErrorMessage("");
     setIsSending(true);
     try {
-      const reply = await onSend(message, messages.slice(-20));
+      const reply = await onSend(message, messages);
       setMessages((current) => [
         ...current,
         { role: "user", content: message },
@@ -120,7 +120,12 @@ export const ChatPanel = ({ onSend }: ChatPanelProps) => {
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
+            // Durante una composición IME, Enter confirma el texto, no envía.
+            if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing
+            ) {
               event.preventDefault();
               event.currentTarget.form?.requestSubmit();
             }
