@@ -9,6 +9,8 @@ import {
   MAX_CARD_TITLE_LENGTH,
   type Card,
 } from "@/lib/kanban";
+import { requiredField } from "@/lib/requiredField";
+import { CloseIcon, DeleteIcon, EditIcon, GripIcon } from "@/components/Icons";
 
 type KanbanCardProps = {
   card: Card;
@@ -28,7 +30,11 @@ export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: card.id });
+  } = useSortable({
+    id: card.id,
+    // Por defecto dnd-kit anuncia "sortable".
+    attributes: { roleDescription: "tarjeta ordenable" },
+  });
 
   const handleUpdate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -47,7 +53,7 @@ export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
       ref={setNodeRef}
       style={style}
       className={clsx(
-        "rounded-2xl border border-transparent bg-white px-4 py-4 shadow-[0_12px_24px_rgba(3,33,71,0.08)]",
+        "rounded-xl border border-[var(--stroke)] bg-white p-3 shadow-[0_2px_6px_rgba(3,33,71,0.06)]",
         "transition-all duration-150",
         isDragging && "opacity-60 shadow-[0_18px_32px_rgba(3,33,71,0.16)]"
       )}
@@ -67,8 +73,8 @@ export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
             onChange={(event) => setTitle(event.target.value)}
             aria-label={`Título de ${card.title}`}
             maxLength={MAX_CARD_TITLE_LENGTH}
-            className="w-full rounded-lg border border-[var(--stroke)] px-3 py-2 text-sm text-[var(--navy-dark)] outline-none focus:border-[var(--primary-blue)]"
-            required
+            className="w-full rounded-lg border border-[var(--stroke)] px-2 py-1.5 text-xs text-[var(--navy-dark)] outline-none focus:border-[var(--primary-blue)]"
+            {...requiredField}
           />
           <textarea
             value={details}
@@ -76,12 +82,12 @@ export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
             aria-label={`Detalles de ${card.title}`}
             maxLength={MAX_CARD_DETAILS_LENGTH}
             rows={3}
-            className="w-full resize-none rounded-lg border border-[var(--stroke)] px-3 py-2 text-sm text-[var(--gray-text)] outline-none focus:border-[var(--primary-blue)]"
+            className="w-full resize-none rounded-lg border border-[var(--stroke)] px-2 py-1.5 text-xs text-[var(--gray-text)] outline-none focus:border-[var(--primary-blue)]"
           />
           <div className="flex gap-2">
             <button
               type="submit"
-              className="rounded-full bg-[var(--secondary-purple)] px-3 py-1 text-xs font-semibold text-white"
+              className="flex-1 rounded-full bg-[var(--secondary-purple)] px-3 py-1.5 text-xs font-semibold text-white transition hover:brightness-110"
             >
               Guardar
             </button>
@@ -92,44 +98,34 @@ export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
                 setDetails(card.details);
                 setIsEditing(false);
               }}
-              className="rounded-full border border-[var(--stroke)] px-3 py-1 text-xs font-semibold text-[var(--gray-text)]"
+              aria-label="Cancelar"
+              title="Cancelar"
+              className="rounded-full border border-[var(--stroke)] p-1.5 text-[var(--gray-text)] transition hover:text-[var(--navy-dark)]"
             >
-              Cancelar
+              <CloseIcon />
             </button>
           </div>
         </form>
       ) : (
         <>
-          <h4 className="font-display text-base font-semibold text-[var(--navy-dark)]">
+          <h4 className="font-display text-sm leading-5 font-semibold break-words text-[var(--navy-dark)]">
             {card.title}
           </h4>
           {card.details && (
-            <p className="mt-2 text-sm leading-6 text-[var(--gray-text)]">
+            <p className="mt-1 text-xs leading-5 break-words text-[var(--gray-text)]">
               {card.details}
             </p>
           )}
-          <div className="mt-3 flex items-center justify-between border-t border-[var(--stroke)] pt-2">
+          <div className="mt-2 -mb-1 flex items-center justify-between">
             <button
               ref={setActivatorNodeRef}
               type="button"
               {...attributes}
               aria-label={`Mover ${card.title}`}
               title="Mover"
-              className="-ml-1 cursor-grab rounded-md p-1 text-[var(--gray-text)] transition hover:bg-[var(--surface)] hover:text-[var(--navy-dark)] focus-visible:outline-2 focus-visible:outline-[var(--primary-blue)]"
+              className="-ml-1.5 cursor-grab touch-none rounded-md p-1.5 text-[var(--gray-text)] transition hover:bg-[var(--surface)] hover:text-[var(--navy-dark)] focus-visible:outline-2 focus-visible:outline-[var(--primary-blue)]"
             >
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 16 16"
-                className="h-4 w-4"
-                fill="currentColor"
-              >
-                <circle cx="5.5" cy="3.5" r="1.25" />
-                <circle cx="10.5" cy="3.5" r="1.25" />
-                <circle cx="5.5" cy="8" r="1.25" />
-                <circle cx="10.5" cy="8" r="1.25" />
-                <circle cx="5.5" cy="12.5" r="1.25" />
-                <circle cx="10.5" cy="12.5" r="1.25" />
-              </svg>
+              <GripIcon />
             </button>
             <div className="-mr-1.5 flex min-w-0 items-center">
               <button
@@ -140,24 +136,21 @@ export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
                   setIsEditing(true);
                 }}
                 onPointerDown={(event) => event.stopPropagation()}
-                className="rounded-full px-2 py-1 text-xs font-semibold text-[var(--primary-blue)] transition hover:bg-[var(--surface)]"
+                className="rounded-md p-1.5 text-[var(--gray-text)] transition hover:bg-[var(--surface)] hover:text-[var(--primary-blue)] focus-visible:outline-2 focus-visible:outline-[var(--primary-blue)]"
                 aria-label={`Editar ${card.title}`}
+                title="Editar"
               >
-                Editar
+                <EditIcon />
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  // Borrar no se puede deshacer.
-                  if (window.confirm(`¿Eliminar la tarjeta "${card.title}"?`)) {
-                    onDelete(card.id);
-                  }
-                }}
+                onClick={() => onDelete(card.id)}
                 onPointerDown={(event) => event.stopPropagation()}
-                className="rounded-full px-2 py-1 text-xs font-semibold text-[var(--gray-text)] transition hover:bg-[var(--surface)] hover:text-[var(--navy-dark)]"
+                className="rounded-md p-1.5 text-[var(--gray-text)] transition hover:bg-red-50 hover:text-red-700 focus-visible:outline-2 focus-visible:outline-red-700"
                 aria-label={`Eliminar ${card.title}`}
+                title="Eliminar"
               >
-                Eliminar
+                <DeleteIcon />
               </button>
             </div>
           </div>

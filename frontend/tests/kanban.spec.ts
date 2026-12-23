@@ -215,8 +215,16 @@ test("persists card creation, editing, movement, and deletion", async ({ page })
   const movedCard = page
     .locator('[data-testid^="card-"]')
     .filter({ hasText: updatedTitle });
-  page.once("dialog", (dialog) => void dialog.accept());
-  await movedCard.getByRole("button", { name: `Eliminar ${updatedTitle}` }).click();
+  const deleteButton = movedCard.getByRole("button", {
+    name: `Eliminar ${updatedTitle}`,
+  });
+  await deleteButton.click();
+  const dialog = page.getByRole("dialog", { name: "Eliminar tarjeta" });
+  await dialog.getByRole("button", { name: "Cancelar" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(deleteButton).toBeFocused();
+  await deleteButton.click();
+  await dialog.getByRole("button", { name: "Eliminar" }).click();
   await expect(movedCard).toHaveCount(0);
 });
 
@@ -583,4 +591,62 @@ test("keeps the chat panel within the viewport and scrolls to the last message",
     )
     .toBeLessThanOrEqual(1);
   expect(await log.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+});
+
+for (const { width, height } of [
+  { width: 1280, height: 720 },
+  { width: 1440, height: 900 },
+  { width: 1920, height: 1080 },
+]) {
+  test(`shows all columns and the chat side by side at ${width}x${height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/");
+    await login(page);
+
+    await expect(page.locator('[data-testid^="column-"]')).toHaveCount(5);
+    for (const column of await page.locator('[data-testid^="column-"]').all()) {
+      await expect(column).toBeInViewport();
+    }
+    const lastColumn = (await page.getByTestId("column-col-done").boundingBox())!;
+    const chat = (await page
+      .getByRole("complementary", { name: "Chat con IA" })
+      .boundingBox())!;
+    expect(chat.x).toBeGreaterThanOrEqual(lastColumn.x + lastColumn.width);
+    expect(chat.x + chat.width).toBeLessThanOrEqual(width);
+    expect(chat.y + chat.height).toBeLessThanOrEqual(height);
+  });
+}
+
+test("scrolls the columns, not the page, on a phone in landscape", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goto("/");
+  await login(page);
+
+  const lastColumn = page.getByTestId("column-col-done");
+  await expect(lastColumn).not.toBeInViewport();
+  await lastColumn.scrollIntoViewIfNeeded();
+  await expect(lastColumn).toBeInViewport();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth)
+  ).toBeLessThanOrEqual(844);
+});
+
+test("shows browser-provided messages in Spanish", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Entrar" }).click();
+  const username = page.getByLabel("Usuario");
+  const validationMessage = () =>
+    username.evaluate((input: HTMLInputElement) => input.validationMessage);
+  expect(await validationMessage()).toBe("Completa este campo.");
+  await username.fill("usuario");
+  expect(await validationMessage()).toBe("");
+
+  await page.goto("/no-existe");
+  await expect(
+    page.getByRole("heading", { name: "Página no encontrada" })
+  ).toBeVisible();
 });

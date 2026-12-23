@@ -34,6 +34,9 @@ const request = async <T>(
       ...(options.body ? { "Content-Type": "application/json" } : {}),
       ...options.headers,
     },
+  }).catch(() => {
+    // El navegador describe los fallos de red en inglés ("Failed to fetch").
+    throw new Error("No se pudo conectar con el servidor.");
   });
 
   if (!response.ok) {

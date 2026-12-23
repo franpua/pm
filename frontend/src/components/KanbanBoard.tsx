@@ -19,7 +19,9 @@ import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { KanbanColumn } from "@/components/KanbanColumn";
 import { KanbanCardPreview } from "@/components/KanbanCardPreview";
 import { ChatPanel } from "@/components/ChatPanel";
+import { DeleteCardDialog } from "@/components/DeleteCardDialog";
 import { DemoLogin } from "@/components/DemoLogin";
+import { LogoutIcon } from "@/components/Icons";
 import { ApiError, api } from "@/lib/api";
 import type { ChatMessage } from "@/lib/api";
 import { computeDropPosition, type BoardData } from "@/lib/kanban";
@@ -45,6 +47,7 @@ export const KanbanBoard = () => {
   const [username, setUsername] = useState("");
   const [sessionState, setSessionState] = useState<SessionState>("checking");
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
+  const [cardIdToDelete, setCardIdToDelete] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState("");
   const [authNotice, setAuthNotice] = useState("");
   const [pendingMutations, setPendingMutations] = useState(0);
@@ -98,6 +101,7 @@ export const KanbanBoard = () => {
 
   const cardsById = useMemo(() => board?.cards ?? {}, [board?.cards]);
   const activeCard = activeCardId ? cardsById[activeCardId] : null;
+  const cardToDelete = cardIdToDelete ? cardsById[cardIdToDelete] : null;
 
   const describeTarget = (id: string) => {
     const column = board?.columns.find(
@@ -129,6 +133,8 @@ export const KanbanBoard = () => {
     setErrorMessage("");
     setAuthNotice("");
     setSessionState("signed-in");
+    // En pantallas bajas el formulario se desplaza; el tablero empieza arriba.
+    document.documentElement.scrollTop = 0;
   };
 
   const runMutation = async (
@@ -241,10 +247,6 @@ export const KanbanBoard = () => {
     );
   };
 
-  const handleDeleteCard = (cardId: string) => {
-    return runMutation(() => api.deleteCard(cardId));
-  };
-
   const handleChat = async (message: string, history: ChatMessage[]) => {
     setErrorMessage("");
     setPendingMutations((count) => count + 1);
@@ -278,7 +280,7 @@ export const KanbanBoard = () => {
 
   if (sessionState === "checking") {
     return (
-      <main className="flex min-h-screen items-center justify-center px-6">
+      <main className="flex min-h-dvh items-center justify-center px-6">
         <p role="status" className="text-sm font-medium text-[var(--gray-text)]">
           Comprobando la sesión...
         </p>
@@ -288,7 +290,7 @@ export const KanbanBoard = () => {
 
   if (sessionState === "error") {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center gap-4 px-6">
+      <main className="flex min-h-dvh flex-col items-center justify-center gap-4 px-6">
         <p role="alert" className="text-sm font-medium text-red-700">
           No se pudo cargar la sesión: {errorMessage}
         </p>
@@ -312,114 +314,90 @@ export const KanbanBoard = () => {
   }
 
   return (
-    <div className="relative overflow-hidden">
-      <div className="pointer-events-none absolute left-0 top-0 h-[420px] w-[420px] -translate-x-1/3 -translate-y-1/3 rounded-full bg-[radial-gradient(circle,_rgba(32,157,215,0.25)_0%,_rgba(32,157,215,0.05)_55%,_transparent_70%)]" />
-      <div className="pointer-events-none absolute bottom-0 right-0 h-[520px] w-[520px] translate-x-1/4 translate-y-1/4 rounded-full bg-[radial-gradient(circle,_rgba(117,57,145,0.18)_0%,_rgba(117,57,145,0.05)_55%,_transparent_75%)]" />
-
-      <main className="relative mx-auto flex min-h-screen max-w-[1500px] flex-col gap-10 px-6 pb-16 pt-12">
-        <header className="flex flex-col gap-6 rounded-[32px] border border-[var(--stroke)] bg-white/80 p-8 shadow-[var(--shadow)] backdrop-blur">
-          <div className="flex flex-wrap items-start justify-between gap-6">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.35em] text-[var(--gray-text)]">
-                Tablero de proyecto
-              </p>
-              <h1 className="mt-3 font-display text-4xl font-semibold text-[var(--navy-dark)]">
-                Tablero Kanban
-              </h1>
-              <p className="mt-3 max-w-xl text-sm leading-6 text-[var(--gray-text)]">
-                Organiza el trabajo: cambia el nombre de las columnas, mueve
-                tarjetas entre etapas y añade notas cuando lo necesites.
-              </p>
-            </div>
-            <div className="rounded-2xl border border-[var(--stroke)] bg-[var(--surface)] px-5 py-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.25em] text-[var(--gray-text)]">
-                Enfoque
-              </p>
-              <p className="mt-2 text-lg font-semibold text-[var(--primary-blue)]">
-                Un tablero. Cinco columnas. Todo bajo control.
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-[var(--gray-text)]">
-              Sesión iniciada como{" "}
-              <span className="font-semibold text-[var(--navy-dark)]">
-                {username}
-              </span>
+    <main className="flex min-h-dvh flex-col gap-3 p-3 lg:px-4">
+      <header className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-[var(--stroke)] bg-white px-4 py-2">
+        <h1 className="font-display text-xl font-semibold text-[var(--navy-dark)]">
+          Tablero Kanban
+        </h1>
+        {/* En la cabecera, el aviso no desplaza el tablero al aparecer. */}
+        <div className="order-last w-full text-xs text-[var(--gray-text)] empty:hidden md:order-none md:w-auto md:flex-1">
+          {pendingMutations > 0 && (
+            <p role="status">
+              {isChatPending
+                ? "Esperando la respuesta del asistente; podrás mover tarjetas cuando termine."
+                : isLoggingOut
+                  ? "Guardando cambios antes de cerrar la sesión..."
+                  : "Guardando cambios..."}
             </p>
-            <button
-              type="button"
-              onClick={() => void handleLogout()}
-              disabled={isLoggingOut}
-              className="rounded-full border border-[var(--stroke)] px-4 py-2 text-sm font-semibold text-[var(--gray-text)] transition hover:border-[var(--primary-blue)] hover:text-[var(--navy-dark)] disabled:cursor-wait disabled:opacity-60"
-            >
-              {isLoggingOut ? "Cerrando sesión..." : "Cerrar sesión"}
-            </button>
-          </div>
-          <div className="flex flex-wrap items-center gap-4">
-            {board.columns.map((column) => (
-              <div
-                key={column.id}
-                className="flex items-center gap-2 rounded-full border border-[var(--stroke)] px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-[var(--navy-dark)]"
-              >
-                <span className="h-2 w-2 rounded-full bg-[var(--accent-yellow)]" />
-                {column.title}
-              </div>
-            ))}
-          </div>
-        </header>
-
-        {errorMessage && (
-          <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
-            No se pudo guardar el cambio: {errorMessage}
-          </p>
-        )}
-        {pendingMutations > 0 && (
-          <p role="status" className="text-sm text-[var(--gray-text)]">
-            {isChatPending
-              ? "Esperando la respuesta del asistente; podrás mover tarjetas cuando termine."
-              : isLoggingOut
-                ? "Guardando cambios antes de cerrar la sesión..."
-                : "Guardando cambios..."}
-          </p>
-        )}
-
-        <div className="grid items-start gap-6 2xl:grid-cols-[minmax(0,1fr)_340px]">
-          <DndContext
-            sensors={sensors}
-            collisionDetection={collisionDetection}
-            accessibility={{ announcements, screenReaderInstructions }}
-            onDragStart={handleDragStart}
-            onDragEnd={handleDragEnd}
-            onDragCancel={() => setActiveCardId(null)}
-          >
-            <section className="grid gap-6 lg:grid-cols-5">
-              {board.columns.map((column) => (
-                <KanbanColumn
-                  key={column.id}
-                  column={column}
-                  cards={column.cardIds.map((cardId) => board.cards[cardId])}
-                  dragDisabled={pendingMutations > 0}
-                  onRename={handleRenameColumn}
-                  onAddCard={handleAddCard}
-                  onDeleteCard={handleDeleteCard}
-                  onUpdateCard={handleUpdateCard}
-                />
-              ))}
-            </section>
-            <DragOverlay>
-              {activeCard ? (
-                <div className="w-[260px]">
-                  <KanbanCardPreview card={activeCard} />
-                </div>
-              ) : null}
-            </DragOverlay>
-          </DndContext>
-          <div className="2xl:sticky 2xl:top-6">
-            <ChatPanel onSend={handleChat} />
-          </div>
+          )}
         </div>
-      </main>
-    </div>
+        <p className="ml-auto text-sm text-[var(--gray-text)]">
+          <span className="sr-only">Sesión iniciada como </span>
+          <span className="font-semibold text-[var(--navy-dark)]">
+            {username}
+          </span>
+        </p>
+        <button
+          type="button"
+          onClick={() => void handleLogout()}
+          disabled={isLoggingOut}
+          title="Cerrar sesión"
+          className="relative flex items-center gap-2 rounded-full border border-[var(--stroke)] px-3 py-1.5 text-sm font-semibold text-[var(--gray-text)] transition hover:border-[var(--primary-blue)] hover:text-[var(--navy-dark)] disabled:cursor-wait disabled:opacity-60"
+        >
+          <LogoutIcon />
+          <span className="max-sm:sr-only">
+            {isLoggingOut ? "Cerrando sesión..." : "Cerrar sesión"}
+          </span>
+        </button>
+      </header>
+
+      {errorMessage && (
+        <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+          No se pudo guardar el cambio: {errorMessage}
+        </p>
+      )}
+
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3 xl:grid-cols-[minmax(0,1fr)_280px] 2xl:grid-cols-[minmax(0,1fr)_340px]">
+        <DndContext
+          sensors={sensors}
+          collisionDetection={collisionDetection}
+          accessibility={{ announcements, screenReaderInstructions }}
+          onDragStart={handleDragStart}
+          onDragEnd={handleDragEnd}
+          onDragCancel={() => setActiveCardId(null)}
+        >
+          <section className="relative grid gap-3 sm:grid-cols-[repeat(5,minmax(220px,1fr))] sm:overflow-x-auto sm:p-0.5 lg:grid-cols-5 lg:overflow-visible lg:p-0">
+            {board.columns.map((column) => (
+              <KanbanColumn
+                key={column.id}
+                column={column}
+                cards={column.cardIds.map((cardId) => board.cards[cardId])}
+                dragDisabled={pendingMutations > 0}
+                onRename={handleRenameColumn}
+                onAddCard={handleAddCard}
+                onDeleteCard={setCardIdToDelete}
+                onUpdateCard={handleUpdateCard}
+              />
+            ))}
+          </section>
+          <DragOverlay>
+            {activeCard ? <KanbanCardPreview card={activeCard} /> : null}
+          </DragOverlay>
+        </DndContext>
+        <div className="xl:sticky xl:top-3">
+          <ChatPanel onSend={handleChat} />
+        </div>
+      </div>
+
+      {cardToDelete && (
+        <DeleteCardDialog
+          cardTitle={cardToDelete.title}
+          onConfirm={() =>
+            void runMutation(() => api.deleteCard(cardToDelete.id))
+          }
+          onClose={() => setCardIdToDelete(null)}
+        />
+      )}
+    </main>
   );
 };

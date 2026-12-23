@@ -12,11 +12,21 @@ El frontend es una aplicación Next.js con App Router y TypeScript. La ruta `src
 - `src/components/KanbanColumn.tsx`: columna editable, destino de tarjetas y formulario para añadirlas.
 - `src/components/KanbanCard.tsx` y `KanbanCardPreview.tsx`: tarjeta ordenable (con ratón desde toda la tarjeta y con teclado desde el botón "Mover") y vista durante el arrastre.
 - `src/components/NewCardForm.tsx`: formulario de creación de tarjetas.
+- `src/components/DeleteCardDialog.tsx`: confirmación de borrado con `<dialog>`; no usar `window.confirm`, cuyos botones salen en el idioma del navegador.
+- `src/components/Icons.tsx`: iconos SVG decorativos; el botón que los contiene lleva `aria-label` y `title`.
+- `src/lib/requiredField.ts`: propiedades de los campos obligatorios, con el aviso de validación en español.
 - `src/lib/kanban.ts`: tipos `Card`, `Column` y `BoardData`, límites de longitud compartidos con el backend y `computeDropPosition`, que calcula el destino de un arrastre.
 - `src/test/`: configuración de Vitest y `board.ts`, copia del tablero inicial para las pruebas.
 - `src/lib/api.ts`: cliente de la API; las peticiones de mismo origen envían la cookie de sesión `HttpOnly`.
 - `*.test.tsx` y `*.test.ts`: pruebas unitarias con Vitest y Testing Library.
 - `tests/`: pruebas de navegador con Playwright.
+
+## Distribución
+
+- Desde 1280 px (`xl`): cinco columnas y chat a la derecha, ambos al alto de la ventana (`--panel-height` en `globals.css`, que depende del alto de la cabecera).
+- De 1024 a 1279 px: cinco columnas y chat debajo.
+- De 640 a 1023 px (móvil apaisado): columnas de al menos 220 px con desplazamiento horizontal propio y chat debajo.
+- Menos de 640 px: columnas apiladas.
 
 ## Trabajo y validación
 

@@ -139,6 +139,6 @@ El trabajo de cada parte se considera terminado solo al satisfacer sus criterios
 
 **Criterios de éxito:** una solicitud de chat puede producir una respuesta sin cambios o actualizar el tablero automáticamente; login, persistencia, servicio estático, API y scripts funcionan juntos; las pruebas automatizadas no requieren credenciales reales ni red externa.
 
-**Interacción implementada:** el panel conserva en memoria el historial de la conversación mientras permanece abierta la sesión autenticada; envía como contexto hasta los últimos 20 mensajes. Enter envía y Shift+Enter agrega una línea. Los errores conservan el borrador para reintentar. El historial y el tablero desaparecen de la interfaz al cerrar sesión.
+**Interacción implementada:** el panel conserva en memoria el historial de la conversación mientras permanece abierta la sesión autenticada; envía como contexto hasta los últimos 20 mensajes. Intro envía y Mayús+Intro agrega una línea. Los errores conservan el borrador para reintentar. El historial y el tablero desaparecen de la interfaz al cerrar sesión.
 
 **Ajuste de proveedor:** el slug `openai/gpt-oss-120b:free` dejó de estar disponible gratuitamente (OpenRouter respondió HTTP 404). Se usa `openrouter/free`, verificado con HTTP 200 y salida JSON compatible con el contrato, para conservar el requisito de no usar modelos de pago.

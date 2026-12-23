@@ -307,11 +307,14 @@ describe("KanbanBoard", () => {
       "Descripción"
     );
 
-    const confirmDelete = vi.spyOn(window, "confirm").mockReturnValue(true);
     await userEvent.click(
       within(column).getByRole("button", { name: "Eliminar Nueva tarea" })
     );
-    expect(confirmDelete).toHaveBeenCalledWith('¿Eliminar la tarjeta "Nueva tarea"?');
+    const dialog = screen.getByRole("dialog", { name: "Eliminar tarjeta" });
+    expect(dialog).toHaveTextContent('Se eliminará "Nueva tarea".');
+    expect(api.deleteCard).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Eliminar" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await waitFor(() =>
       expect(within(column).queryByText("Nueva tarea")).not.toBeInTheDocument()
     );
@@ -324,7 +327,6 @@ describe("KanbanBoard", () => {
     render(<KanbanBoard />);
     await screen.findByRole("heading", { name: "Tablero Kanban" });
     const card = screen.getByTestId("card-card-1");
-    vi.spyOn(window, "confirm").mockReturnValue(false);
 
     await userEvent.click(
       within(card).getByRole("button", {
@@ -332,6 +334,11 @@ describe("KanbanBoard", () => {
       })
     );
 
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Cancelar" })
+    );
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(api.deleteCard).not.toHaveBeenCalled();
     expect(screen.getByTestId("card-card-1")).toBeVisible();
   });

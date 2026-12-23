@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { requiredField } from "@/lib/requiredField";
 
 type DemoLoginProps = {
   onLogin: (username: string, password: string) => Promise<void>;
@@ -32,7 +33,7 @@ export const DemoLogin = ({ onLogin, notice }: DemoLoginProps) => {
   };
 
   return (
-    <main className="relative flex min-h-screen items-center justify-center px-6 py-12">
+    <main className="relative flex min-h-dvh items-center justify-center px-6 py-12">
       <section className="w-full max-w-md rounded-[32px] border border-[var(--stroke)] bg-white/90 p-8 shadow-[var(--shadow)] backdrop-blur">
         <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[var(--gray-text)]">
           Tablero de proyecto
@@ -69,7 +70,7 @@ export const DemoLogin = ({ onLogin, notice }: DemoLoginProps) => {
                 setError("");
               }}
               className="w-full rounded-xl border border-[var(--stroke)] bg-white px-4 py-3 text-sm text-[var(--navy-dark)] outline-none transition focus:border-[var(--primary-blue)]"
-              required
+              {...requiredField}
             />
           </div>
 
@@ -92,7 +93,7 @@ export const DemoLogin = ({ onLogin, notice }: DemoLoginProps) => {
                 setError("");
               }}
               className="w-full rounded-xl border border-[var(--stroke)] bg-white px-4 py-3 text-sm text-[var(--navy-dark)] outline-none transition focus:border-[var(--primary-blue)]"
-              required
+              {...requiredField}
             />
           </div>
 

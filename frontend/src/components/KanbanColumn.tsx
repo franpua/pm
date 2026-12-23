@@ -13,7 +13,7 @@ type KanbanColumnProps = {
   dragDisabled: boolean;
   onRename: (columnId: string, title: string) => Promise<boolean>;
   onAddCard: (columnId: string, title: string, details: string) => Promise<boolean>;
-  onDeleteCard: (cardId: string) => Promise<boolean>;
+  onDeleteCard: (cardId: string) => void;
   onUpdateCard: (
     cardId: string,
     title: string,
@@ -34,6 +34,8 @@ export const KanbanColumn = ({
   const skipRenameRef = useRef(false);
   const { setNodeRef, isOver } = useDroppable({ id: column.id });
 
+  const cardCount = `${cards.length} ${cards.length === 1 ? "tarjeta" : "tarjetas"}`;
+
   const handleRename = async () => {
     if (titleDraft === null) {
       return;
@@ -51,46 +53,46 @@ export const KanbanColumn = ({
     <section
       ref={setNodeRef}
       className={clsx(
-        "flex min-h-[520px] flex-col rounded-3xl border border-[var(--stroke)] bg-[var(--surface-strong)] p-4 shadow-[var(--shadow)] transition",
+        "flex min-w-0 flex-col rounded-2xl border border-t-4 border-[var(--stroke)] border-t-[var(--accent-yellow)] bg-[var(--surface-strong)] p-3 transition sm:min-h-[260px] lg:min-h-[420px] xl:min-h-[var(--panel-height)]",
         isOver && "ring-2 ring-[var(--accent-yellow)]"
       )}
       data-testid={`column-${column.id}`}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="w-full">
-          <div className="flex items-center gap-3">
-            <div className="h-2 w-10 rounded-full bg-[var(--accent-yellow)]" />
-            <span className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--gray-text)]">
-              {cards.length} {cards.length === 1 ? "tarjeta" : "tarjetas"}
-            </span>
-          </div>
-          <input
-            value={titleDraft ?? column.title}
-            onChange={(event) => setTitleDraft(event.target.value)}
-            onBlur={() => {
-              if (skipRenameRef.current) {
-                skipRenameRef.current = false;
-                return;
-              }
-              void handleRename();
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.currentTarget.blur();
-              }
-              if (event.key === "Escape") {
-                skipRenameRef.current = true;
-                setTitleDraft(null);
-                event.currentTarget.blur();
-              }
-            }}
-            className="mt-3 w-full rounded-md bg-transparent font-display text-lg font-semibold text-[var(--navy-dark)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary-blue)]"
-            aria-label="Nombre de la columna"
-            maxLength={MAX_COLUMN_TITLE_LENGTH}
-          />
-        </div>
+      <div className="flex items-center gap-2">
+        <input
+          value={titleDraft ?? column.title}
+          onChange={(event) => setTitleDraft(event.target.value)}
+          onBlur={() => {
+            if (skipRenameRef.current) {
+              skipRenameRef.current = false;
+              return;
+            }
+            void handleRename();
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.currentTarget.blur();
+            }
+            if (event.key === "Escape") {
+              skipRenameRef.current = true;
+              setTitleDraft(null);
+              event.currentTarget.blur();
+            }
+          }}
+          className="min-w-0 flex-1 rounded-md bg-transparent px-1 py-0.5 font-display text-base font-semibold text-[var(--navy-dark)] outline-none transition hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--primary-blue)]"
+          title="Cambiar el nombre de la columna"
+          aria-label="Nombre de la columna"
+          maxLength={MAX_COLUMN_TITLE_LENGTH}
+        />
+        <span
+          title={cardCount}
+          className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-xs font-semibold text-[var(--gray-text)]"
+        >
+          <span aria-hidden="true">{cards.length}</span>
+          <span className="sr-only">{cardCount}</span>
+        </span>
       </div>
-      <div className="mt-4 flex flex-1 flex-col gap-3">
+      <div className="mt-3 flex flex-1 flex-col gap-2">
         <SortableContext
           items={column.cardIds}
           strategy={verticalListSortingStrategy}
@@ -106,7 +108,7 @@ export const KanbanColumn = ({
           ))}
         </SortableContext>
         {cards.length === 0 && (
-          <div className="flex flex-1 items-center justify-center rounded-2xl border border-dashed border-[var(--stroke)] px-3 py-6 text-center text-xs font-semibold uppercase tracking-[0.2em] text-[var(--gray-text)]">
+          <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-[var(--stroke)] px-3 py-6 text-center text-xs font-medium text-[var(--gray-text)]">
             Suelta una tarjeta aquí
           </div>
         )}

@@ -77,6 +77,17 @@ describe("api error messages", () => {
     expect((error as ApiError).status).toBe(422);
   });
 
+  it("reports network failures in Spanish", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockRejectedValue(new TypeError("Failed to fetch"))
+    );
+
+    await expect(api.getBoard()).rejects.toThrow(
+      "No se pudo conectar con el servidor."
+    );
+  });
+
   it("falls back to a generic message when the body is not JSON", async () => {
     vi.stubGlobal(
       "fetch",

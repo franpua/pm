@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { MAX_CARD_DETAILS_LENGTH, MAX_CARD_TITLE_LENGTH } from "@/lib/kanban";
+import { requiredField } from "@/lib/requiredField";
+import { AddIcon, CloseIcon } from "@/components/Icons";
 
 const initialFormState = { title: "", details: "" };
 
@@ -29,7 +31,7 @@ export const NewCardForm = ({ onAdd }: NewCardFormProps) => {
   };
 
   return (
-    <div className="mt-4">
+    <div className="mt-3">
       {isOpen ? (
         <form
           onSubmit={(event) => void handleSubmit(event)}
@@ -44,7 +46,7 @@ export const NewCardForm = ({ onAdd }: NewCardFormProps) => {
             aria-label="Título de la nueva tarjeta"
             maxLength={MAX_CARD_TITLE_LENGTH}
             className="w-full rounded-xl border border-[var(--stroke)] bg-white px-3 py-2 text-sm font-medium text-[var(--navy-dark)] outline-none transition focus:border-[var(--primary-blue)]"
-            required
+            {...requiredField}
           />
           <textarea
             value={formState.details}
@@ -61,7 +63,7 @@ export const NewCardForm = ({ onAdd }: NewCardFormProps) => {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="rounded-full bg-[var(--secondary-purple)] px-4 py-2 text-xs font-semibold uppercase tracking-wide text-white transition hover:brightness-110"
+              className="flex-1 rounded-full bg-[var(--secondary-purple)] px-3 py-2 text-xs font-semibold text-white transition hover:brightness-110"
             >
               Añadir tarjeta
             </button>
@@ -71,9 +73,11 @@ export const NewCardForm = ({ onAdd }: NewCardFormProps) => {
                 setIsOpen(false);
                 setFormState(initialFormState);
               }}
-              className="rounded-full border border-[var(--stroke)] px-3 py-2 text-xs font-semibold uppercase tracking-wide text-[var(--gray-text)] transition hover:text-[var(--navy-dark)]"
+              aria-label="Cancelar"
+              title="Cancelar"
+              className="rounded-full border border-[var(--stroke)] p-2 text-[var(--gray-text)] transition hover:text-[var(--navy-dark)]"
             >
-              Cancelar
+              <CloseIcon />
             </button>
           </div>
         </form>
@@ -81,8 +85,9 @@ export const NewCardForm = ({ onAdd }: NewCardFormProps) => {
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          className="w-full rounded-full border border-dashed border-[var(--stroke)] px-3 py-2 text-xs font-semibold uppercase tracking-wide text-[var(--primary-blue)] transition hover:border-[var(--primary-blue)]"
+          className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[var(--stroke)] px-2 py-2 text-xs font-semibold text-[var(--navy-dark)] transition hover:border-[var(--primary-blue)] hover:bg-[var(--surface)]"
         >
+          <AddIcon />
           Añadir una tarjeta
         </button>
       )}
