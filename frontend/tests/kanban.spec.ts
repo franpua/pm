@@ -1,18 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { resetE2EDatabase, usesIsolatedContainer } from "./e2e-compose";
+import { login, resetBeforeEach } from "./support";
 
-// Cada prueba parte del tablero inicial, así no dependen del orden.
-test.beforeEach(() => {
-  if (usesIsolatedContainer) {
-    resetE2EDatabase();
-  }
-});
-
-const login = async (page: Page) => {
-  await page.getByLabel("Usuario").fill("usuario");
-  await page.getByLabel("Contraseña").fill("contraseña");
-  await page.getByRole("button", { name: "Entrar" }).click();
-};
+test.beforeEach(resetBeforeEach);
 
 // Antes de arrastrar: sin cambios guardándose (el arrastre está bloqueado
 // mientras tanto) y dos fotogramas para que dnd-kit procese el último render.
@@ -374,12 +363,12 @@ test("sends chat messages, applies the returned board, and keeps context", async
 }) => {
   type BoardSnapshot = {
     columns: { id: string; title: string; cardIds: string[] }[];
-    cards: Record<string, { id: string; title: string; details: string }>;
+    cards: Record<string, Record<string, unknown>>;
   };
   let boardSnapshot: BoardSnapshot | null = null;
   const chatRequests: { message: string; history: unknown[] }[] = [];
 
-  await page.route("**/api/board", async (route) => {
+  await page.route("**/api/boards/board-demo", async (route) => {
     if (boardSnapshot) {
       await route.fulfill({
         status: 200,
@@ -390,14 +379,14 @@ test("sends chat messages, applies the returned board, and keeps context", async
     }
     await route.continue();
   });
-  await page.route("**/api/chat", async (route) => {
+  await page.route("**/api/boards/board-demo/chat", async (route) => {
     const request = route.request().postDataJSON() as {
       message: string;
       history: unknown[];
     };
     chatRequests.push(request);
     if (!boardSnapshot) {
-      const response = await page.request.get("/api/board");
+      const response = await page.request.get("/api/boards/board-demo");
       if (!response.ok()) {
         throw new Error("Unable to load the board for the chat mock.");
       }
@@ -411,6 +400,12 @@ test("sends chat messages, applies the returned board, and keeps context", async
         id: cardId,
         title: "Tarea creada desde el chat",
         details: "Persistida por la respuesta simulada.",
+        priority: "medium",
+        due_date: null,
+        assignee_id: null,
+        labels: [],
+        comment_count: 0,
+        subtasks: [],
       };
       boardSnapshot.columns[0].cardIds.push(cardId);
       reply = "He creado la tarea.";
@@ -472,7 +467,7 @@ test("does not start a new drag while a move is still being saved", async ({
     releaseMove = resolve;
   });
   const moveRequests: string[] = [];
-  await page.route("**/api/cards/*/position", async (route) => {
+  await page.route("**/api/boards/*/cards/*/position", async (route) => {
     moveRequests.push(route.request().url());
     await moveReleased;
     await route.continue();
@@ -558,8 +553,8 @@ test("keeps the chat panel within the viewport and scrolls to the last message",
   page,
 }) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await page.route("**/api/chat", async (route) => {
-    const board = await (await page.request.get("/api/board")).json();
+  await page.route("**/api/boards/board-demo/chat", async (route) => {
+    const board = await (await page.request.get("/api/boards/board-demo")).json();
     await route.fulfill({
       json: { reply: "Respuesta larga del asistente. ".repeat(20), board },
     });

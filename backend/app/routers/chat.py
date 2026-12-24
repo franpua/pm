@@ -10,13 +10,19 @@ from app.ai.openrouter import (
     complete_chat,
 )
 from app.database import read_board
-from app.routers.dependencies import CurrentBoardId, DbConnection, get_current_user_id
+from app.routers.dependencies import (
+    BOARD_NOT_FOUND,
+    CurrentBoardId,
+    CurrentUser,
+    DbConnection,
+    get_current_user,
+)
 from app.schemas import ChatCompletionOutput, ChatRequest
 
 router = APIRouter(prefix="/api", tags=["ai"])
 
 
-@router.post("/ai/check", dependencies=[Depends(get_current_user_id)])
+@router.post("/ai/check", dependencies=[Depends(get_current_user)])
 async def check_ai_connection() -> dict[str, str]:
     """Diagnóstico manual de OpenRouter; la interfaz no lo usa y consume cuota."""
     try:
@@ -28,9 +34,12 @@ async def check_ai_connection() -> dict[str, str]:
     return {"answer": answer}
 
 
-@router.post("/chat")
+@router.post("/boards/{board_id}/chat")
 async def chat(
-    payload: ChatRequest, board_id: CurrentBoardId, connection: DbConnection
+    payload: ChatRequest,
+    board_id: CurrentBoardId,
+    user: CurrentUser,
+    connection: DbConnection,
 ) -> dict[str, object]:
     # La ruta es async para esperar a OpenRouter; las llamadas a SQLite son
     # bloqueantes (BEGIN IMMEDIATE puede esperar un bloqueo) y van al pool de hilos.
@@ -48,8 +57,11 @@ async def chat(
 
     try:
         updated_board = await run_in_threadpool(
-            apply_chat_actions, connection, board_id, output.actions
+            apply_chat_actions, connection, board_id, user["id"], output.actions
         )
     except InvalidChatActions as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
+    except LookupError as error:
+        # Se eliminó el tablero o se retiró el acceso mientras respondía el modelo.
+        raise HTTPException(status_code=404, detail=BOARD_NOT_FOUND) from error
     return {"reply": output.reply, "board": updated_board}

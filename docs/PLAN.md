@@ -142,3 +142,58 @@ El trabajo de cada parte se considera terminado solo al satisfacer sus criterios
 **Interacción implementada:** el panel conserva en memoria el historial de la conversación mientras permanece abierta la sesión autenticada; envía como contexto hasta los últimos 20 mensajes. Intro envía y Mayús+Intro agrega una línea. Los errores conservan el borrador para reintentar. El historial y el tablero desaparecen de la interfaz al cerrar sesión.
 
 **Ajuste de proveedor:** el slug `openai/gpt-oss-120b:free` dejó de estar disponible gratuitamente (OpenRouter respondió HTTP 404). Se usa `openrouter/free`, verificado con HTTP 200 y salida JSON compatible con el contrato, para conservar el requisito de no usar modelos de pago.
+
+## Parte 11: Varios usuarios y tableros
+
+Amplía el alcance del MVP a petición del usuario; sustituye las decisiones anteriores de una sola cuenta, un tablero por usuario y columnas fijas.
+
+- [x] Migrar las bases del MVP sin perder datos (`PRAGMA user_version`).
+- [x] Registro, cambio de contraseña y administración de usuarios con roles.
+- [x] Varios tableros por usuario, aislados entre cuentas: crear, renombrar, eliminar y ver el progreso.
+- [x] Añadir, ordenar y eliminar columnas vacías.
+- [x] Prioridad y fecha límite en las tarjetas, también desde el chat; búsqueda y filtros.
+- [x] Cobertura mínima exigida en CI para backend y frontend.
+
+**Decisiones:** la última columna representa el trabajo terminado (progreso y vencimientos). La API cuelga de `/api/boards/{board_id}` y responde 404 a tableros ajenos para no revelar que existen. Siempre queda al menos un administrador. La IA no puede eliminar tarjetas, cambiar columnas ni quitar una fecha límite.
+
+**Pruebas:** migración desde el esquema del MVP y comparación con una base nueva, permisos y aislamiento por ruta, invalidación de sesiones, vistas con API simulada y recorridos E2E de registro, tableros, columnas, filtros y administración.
+
+## Parte 12: Tableros compartidos
+
+- [x] Compartir un tablero por nombre de usuario, retirar el acceso y abandonarlo.
+- [x] Asignar un responsable a cada tarjeta, también desde el chat, y filtrar por responsable.
+- [x] Mostrar los cambios de otras personas sin recargar y no deshacerlos al guardar una edición.
+
+**Decisiones:** hay dos niveles de acceso, propietario y miembro; el miembro puede cambiar tarjetas y columnas, y solo el propietario renombra, elimina y comparte. Quien pierde el acceso deja de ser responsable de sus tarjetas. Los cambios ajenos se obtienen por consulta periódica (10 segundos), suficiente para un uso local; si dos personas cambian el mismo campo, prevalece la última escritura. Eliminar una cuenta elimina también los tableros que haya compartido.
+
+**Pruebas:** permisos de propietario y miembro por ruta, retirada de acceso, responsables no válidos, migración desde la versión 1, actualización con ediciones simultáneas y un recorrido E2E con dos navegadores.
+
+## Parte 13: Etiquetas, comentarios y actividad
+
+- [x] Etiquetar tarjetas, también desde el chat, buscarlas y filtrar por etiqueta.
+- [x] Comentar en las tarjetas y eliminar comentarios.
+- [x] Ver el historial de cambios de cada tablero con su autor.
+
+**Decisiones:** las etiquetas son texto libre en minúsculas, sin colores ni pantalla de gestión. Los comentarios no se editan; los elimina su autor o el propietario del tablero, y se conservan sin autor si se elimina la cuenta. El historial guarda frases ya redactadas en la misma transacción que el cambio, para que sigan siendo legibles al renombrar o eliminar; se muestran las últimas 100 y no se purga. El texto de los comentarios no se envía a OpenRouter.
+
+**Pruebas:** permisos y aislamiento por ruta, normalización de etiquetas, registro de cada tipo de cambio y ausencia de registro si falla, migración desde la versión 2 y un recorrido E2E con dos navegadores.
+
+## Parte 14: Subtareas
+
+- [x] Añadir, completar y eliminar subtareas, con su progreso en la tarjeta.
+- [x] Dividir una tarjeta en subtareas desde el chat.
+
+**Decisiones:** hasta 50 por tarjeta, en orden de creación y sin edición del texto. Completarlas todas no mueve la tarjeta: la última columna sigue siendo la que indica el trabajo terminado. La IA solo puede añadirlas.
+
+**Pruebas:** permisos y aislamiento por ruta, límite por tarjeta también desde el chat, migración desde la versión 3 y un recorrido E2E.
+
+## Parte 15: Mis tareas
+
+- [x] Reunir en una vista las tarjetas sin terminar de todos los tableros, agrupadas por fecha límite.
+- [x] Abrir una tarea directamente en su tablero.
+
+**Decisiones:** en un tablero sin compartir todas las tarjetas pendientes son del propietario, porque la interfaz no ofrece responsables; en uno compartido solo cuentan las asignadas. Los grupos (vencidas, hoy, próximas, sin fecha) se calculan en el navegador con la fecha local. La vista es de consulta: los cambios se hacen en el tablero.
+
+**Pruebas:** orden, tareas terminadas, asignación y pérdida de acceso en la API; agrupación y apertura en la interfaz, y un recorrido E2E con dos tableros.
+
+**Posibles ampliaciones, no implementadas:** archivos adjuntos y notificaciones.

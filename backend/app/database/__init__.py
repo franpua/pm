@@ -1,26 +1,62 @@
 """Persistencia en SQLite.
 
 - ``connection``: apertura de conexiones y transacciones de escritura.
-- ``schema``: esquema e inicialización idempotente.
+- ``schema``: esquema, migraciones e inicialización idempotente.
 - ``seed``: usuario y tablero de demostración.
-- ``users``, ``boards``, ``cards``: consultas y escrituras por entidad.
+- ``users``, ``boards``, ``columns``, ``cards``, ``comments``, ``subtasks``,
+  ``activity``, ``tasks``: consultas y escrituras por entidad.
 """
 
+from app.database.activity import (
+    ACTIVITY_LIMIT,
+    ActivityData,
+    describe_added_subtasks,
+    describe_comment,
+    describe_created_card,
+    describe_deleted_card,
+    describe_edited_card,
+    describe_moved_card,
+    describe_subtask,
+    list_activity,
+    record_activity,
+)
 from app.database.boards import (
     BoardData,
+    BoardSummary,
     CardData,
     ColumnData,
-    find_board_id,
+    MemberData,
+    add_member,
+    board_role,
+    create_board,
+    delete_board,
+    list_boards,
     read_board,
-    rename_column,
+    remove_member,
+    rename_board,
 )
 from app.database.cards import (
     EDITABLE_CARD_FIELDS,
+    card_exists,
     create_card,
     delete_card,
     normalize_card_positions,
     reorder_card,
     update_card,
+)
+from app.database.columns import (
+    ColumnNotRemovableError,
+    column_title,
+    create_column,
+    delete_column,
+    rename_column,
+    reorder_column,
+)
+from app.database.comments import (
+    CommentData,
+    create_comment,
+    delete_comment,
+    list_comments,
 )
 from app.database.connection import (
     DEFAULT_DATABASE_PATH,
@@ -28,42 +64,114 @@ from app.database.connection import (
     database_path_from_environment,
     write_transaction,
 )
-from app.database.schema import SCHEMA, initialize_database
+from app.database.schema import SCHEMA, SCHEMA_VERSION, initialize_database
 from app.database.seed import (
     DEMO_BOARD_ID,
+    DEMO_BOARD_NAME,
     DEMO_PASSWORD,
     DEMO_USER_ID,
     DEMO_USERNAME,
     INITIAL_CARDS,
     INITIAL_COLUMNS,
 )
-from app.database.users import find_user_by_username, find_username
+from app.database.subtasks import (
+    MAX_SUBTASKS,
+    SubtaskData,
+    SubtaskLimitError,
+    create_subtask,
+    delete_subtask,
+    set_subtask_done,
+    subtask_title,
+)
+from app.database.tasks import TaskData, list_tasks
+from app.database.users import (
+    LastAdminError,
+    User,
+    UserSummary,
+    UsernameTakenError,
+    create_user,
+    delete_user,
+    find_user,
+    find_user_by_username,
+    list_users,
+    set_admin,
+    set_password_hash,
+)
 
 __all__ = [
+    "ACTIVITY_LIMIT",
+    "ActivityData",
+    "BoardData",
+    "BoardSummary",
+    "CardData",
+    "ColumnData",
+    "ColumnNotRemovableError",
+    "CommentData",
     "DEFAULT_DATABASE_PATH",
     "DEMO_BOARD_ID",
+    "DEMO_BOARD_NAME",
     "DEMO_PASSWORD",
     "DEMO_USERNAME",
     "DEMO_USER_ID",
     "EDITABLE_CARD_FIELDS",
     "INITIAL_CARDS",
     "INITIAL_COLUMNS",
+    "LastAdminError",
+    "MAX_SUBTASKS",
+    "MemberData",
     "SCHEMA",
-    "BoardData",
-    "CardData",
-    "ColumnData",
+    "SCHEMA_VERSION",
+    "SubtaskData",
+    "SubtaskLimitError",
+    "TaskData",
+    "User",
+    "UserSummary",
+    "UsernameTakenError",
+    "add_member",
+    "board_role",
+    "card_exists",
+    "column_title",
     "connect",
+    "create_board",
     "create_card",
+    "create_column",
+    "create_comment",
+    "create_subtask",
+    "create_user",
     "database_path_from_environment",
+    "delete_board",
     "delete_card",
-    "find_board_id",
+    "delete_column",
+    "delete_comment",
+    "delete_subtask",
+    "delete_user",
+    "describe_added_subtasks",
+    "describe_comment",
+    "describe_created_card",
+    "describe_deleted_card",
+    "describe_edited_card",
+    "describe_moved_card",
+    "describe_subtask",
+    "find_user",
     "find_user_by_username",
-    "find_username",
     "initialize_database",
+    "list_activity",
+    "list_boards",
+    "list_comments",
+    "list_tasks",
+    "list_users",
     "normalize_card_positions",
     "read_board",
+    "record_activity",
+    "remove_member",
+    "rename_board",
     "rename_column",
     "reorder_card",
+    "reorder_column",
+    "set_admin",
+    "set_password_hash",
+    "set_subtask_done",
+    "subtask_title",
     "update_card",
     "write_transaction",
 ]

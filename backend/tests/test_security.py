@@ -19,5 +19,3 @@ def test_passwords_are_stored_as_scrypt_hashes() -> None:
 )
 def test_malformed_password_hash_is_rejected_without_error(password_hash: str) -> None:
     assert not verify_password(DEMO_PASSWORD, password_hash)
-
-

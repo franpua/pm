@@ -10,13 +10,27 @@ from collections.abc import Sequence
 
 from app.database import (
     BoardData,
+    SubtaskLimitError,
+    board_role,
     create_card,
+    create_subtask,
+    describe_added_subtasks,
+    describe_created_card,
+    describe_edited_card,
+    describe_moved_card,
     read_board,
+    record_activity,
     reorder_card,
     update_card,
     write_transaction,
 )
-from app.schemas import ChatAction, CreateCardAction, EditCardAction, MoveCardAction
+from app.schemas import (
+    AddSubtasksAction,
+    ChatAction,
+    CreateCardAction,
+    EditCardAction,
+    MoveCardAction,
+)
 
 
 class InvalidChatActions(Exception):
@@ -31,12 +45,27 @@ class _BoardSimulation:
             column["id"]: list(column["cardIds"]) for column in board["columns"]
         }
         self.card_ids = set(board["cards"])
+        self.member_ids = {member["id"] for member in board["members"]}
         self.created = 0
 
     def require_column(self, column_id: str) -> list[str]:
         if column_id not in self.columns:
-            raise InvalidChatActions("La IA hizo referencia a una columna que no existe.")
+            raise InvalidChatActions(
+                "La IA hizo referencia a una columna que no existe."
+            )
         return self.columns[column_id]
+
+    def require_member(self, assignee_id: str | None) -> None:
+        if assignee_id is not None and assignee_id not in self.member_ids:
+            raise InvalidChatActions(
+                "La IA propuso un responsable sin acceso al tablero."
+            )
+
+    def require_card(self, card_id: str) -> None:
+        if card_id not in self.card_ids:
+            raise InvalidChatActions(
+                "La IA hizo referencia a una tarjeta que no existe."
+            )
 
     def column_of(self, card_id: str) -> str:
         for column_id, card_ids in self.columns.items():
@@ -51,6 +80,7 @@ def _prepare_create(
     title = action.title.strip()
     if not title:
         raise InvalidChatActions("La IA propuso una tarjeta sin título.")
+    simulation.require_member(action.assignee_id)
     target_cards = simulation.require_column(action.column_id)
     # Marcador que ocupa su sitio para validar posiciones de acciones posteriores.
     target_cards.append(f"\0new-{simulation.created}")
@@ -61,8 +91,8 @@ def _prepare_create(
 def _prepare_edit(
     simulation: _BoardSimulation, action: EditCardAction
 ) -> EditCardAction:
-    if action.card_id not in simulation.card_ids:
-        raise InvalidChatActions("La IA hizo referencia a una tarjeta que no existe.")
+    simulation.require_card(action.card_id)
+    simulation.require_member(action.assignee_id)
     updates: dict[str, str] = {}
     if action.title is not None:
         updates["title"] = action.title.strip()
@@ -100,6 +130,9 @@ def _prepare_actions(
             prepared.append(_prepare_edit(simulation, action))
         elif isinstance(action, MoveCardAction):
             prepared.append(_prepare_move(simulation, action))
+        elif isinstance(action, AddSubtasksAction):
+            simulation.require_card(action.card_id)
+            prepared.append(action)
         else:
             raise InvalidChatActions("La IA propuso una acción no permitida.")
     return prepared
@@ -107,41 +140,64 @@ def _prepare_actions(
 
 def _apply_action(
     connection: sqlite3.Connection, board_id: str, action: ChatAction
-) -> None:
+) -> str | None:
+    """Aplica la acción y devuelve su descripción para el historial, si la merece."""
     if isinstance(action, CreateCardAction):
-        create_card(connection, board_id, action.column_id, action.title, action.details)
-    elif isinstance(action, EditCardAction):
-        changes = {
-            field: value
-            for field, value in (("title", action.title), ("details", action.details))
-            if value is not None
-        }
+        card_id = create_card(
+            connection,
+            board_id,
+            action.column_id,
+            action.title,
+            action.details,
+            action.priority,
+            action.due_date.isoformat() if action.due_date else None,
+            action.assignee_id,
+            action.labels or (),
+        )
+        return describe_created_card(connection, card_id)
+    if isinstance(action, EditCardAction):
+        changes = action.changes()
         if not update_card(connection, board_id, action.card_id, changes):
-            raise InvalidChatActions("La tarjeta que la IA intentó editar ya no existe.")
-    elif isinstance(action, MoveCardAction):
-        if action.position is None:
-            raise InvalidChatActions("La IA no especificó una posición de movimiento.")
-        try:
-            reorder_card(
-                connection, board_id, action.card_id, action.column_id, action.position
-            )
-        except (LookupError, ValueError) as error:
             raise InvalidChatActions(
-                "La IA propuso un movimiento que no se puede aplicar."
-            ) from error
+                "La tarjeta que la IA intentó editar ya no existe."
+            )
+        return describe_edited_card(connection, action.card_id, changes)
+    if isinstance(action, AddSubtasksAction):
+        try:
+            for title in action.titles:
+                create_subtask(connection, action.card_id, title)
+        except SubtaskLimitError as error:
+            raise InvalidChatActions(str(error)) from error
+        return describe_added_subtasks(connection, action.card_id, len(action.titles))
+    if action.position is None:
+        raise InvalidChatActions("La IA no especificó una posición de movimiento.")
+    try:
+        changed_column = reorder_card(
+            connection, board_id, action.card_id, action.column_id, action.position
+        )
+    except (LookupError, ValueError) as error:
+        raise InvalidChatActions(
+            "La IA propuso un movimiento que no se puede aplicar."
+        ) from error
+    return describe_moved_card(connection, action.card_id) if changed_column else None
 
 
 def apply_chat_actions(
     connection: sqlite3.Connection,
     board_id: str,
+    user_id: str,
     actions: Sequence[ChatAction],
 ) -> BoardData:
-    if not actions:
-        return read_board(connection, board_id)
-
     with write_transaction(connection):
+        # El modelo tarda: mientras tanto puede haberse retirado el acceso.
+        if board_role(connection, board_id, user_id) is None:
+            raise LookupError("No existe el tablero.")
         # Se valida dentro de la transacción para que nadie cambie el tablero entre medias.
         prepared = _prepare_actions(read_board(connection, board_id), actions)
         for action in prepared:
-            _apply_action(connection, board_id, action)
+            description = _apply_action(connection, board_id, action)
+            if description:
+                record_activity(
+                    connection, board_id, user_id, f"{description} con el asistente"
+                )
     return read_board(connection, board_id)

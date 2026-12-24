@@ -6,16 +6,14 @@ que varias operaciones (por ejemplo, las acciones del chat) sean atómicas.
 
 import sqlite3
 import uuid
+from collections.abc import Sequence
 
-EDITABLE_CARD_FIELDS = frozenset({"title", "details"})
+from app.database.boards import board_role
+from app.database.columns import column_title
 
-
-def _column_exists(connection: sqlite3.Connection, board_id: str, column_id: str) -> bool:
-    column = connection.execute(
-        "SELECT id FROM columns WHERE id = ? AND board_id = ?",
-        (column_id, board_id),
-    ).fetchone()
-    return column is not None
+EDITABLE_CARD_FIELDS = frozenset(
+    {"title", "details", "priority", "due_date", "assignee_id", "labels"}
+)
 
 
 def _card_column_id(
@@ -39,6 +37,27 @@ def _column_card_ids(connection: sqlite3.Connection, column_id: str) -> list[str
         (column_id,),
     ).fetchall()
     return [row["id"] for row in rows]
+
+
+def _require_member(
+    connection: sqlite3.Connection, board_id: str, assignee_id: str | None
+) -> None:
+    if assignee_id and board_role(connection, board_id, assignee_id) is None:
+        raise ValueError("El responsable debe tener acceso al tablero.")
+
+
+def card_exists(connection: sqlite3.Connection, board_id: str, card_id: str) -> bool:
+    return _card_column_id(connection, board_id, card_id) is not None
+
+
+def _set_labels(
+    connection: sqlite3.Connection, card_id: str, labels: Sequence[str]
+) -> None:
+    connection.execute("DELETE FROM card_labels WHERE card_id = ?", (card_id,))
+    connection.executemany(
+        "INSERT INTO card_labels (card_id, label) VALUES (?, ?)",
+        [(card_id, label) for label in labels],
+    )
 
 
 def normalize_card_positions(
@@ -68,20 +87,27 @@ def create_card(
     column_id: str,
     title: str,
     details: str,
+    priority: str = "medium",
+    due_date: str | None = None,
+    assignee_id: str | None = None,
+    labels: Sequence[str] = (),
 ) -> str:
-    if not _column_exists(connection, board_id, column_id):
+    if column_title(connection, board_id, column_id) is None:
         raise LookupError("No existe la columna.")
+    _require_member(connection, board_id, assignee_id)
     position = connection.execute(
         "SELECT COUNT(*) FROM cards WHERE column_id = ?", (column_id,)
     ).fetchone()[0]
     card_id = f"card-{uuid.uuid4().hex}"
     connection.execute(
         """
-        INSERT INTO cards (id, column_id, title, details, position)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO cards (id, column_id, title, details, priority, due_date,
+            assignee_id, position)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (card_id, column_id, title, details, position),
+        (card_id, column_id, title, details, priority, due_date, assignee_id, position),
     )
+    _set_labels(connection, card_id, labels)
     return card_id
 
 
@@ -89,7 +115,7 @@ def update_card(
     connection: sqlite3.Connection,
     board_id: str,
     card_id: str,
-    changes: dict[str, str],
+    changes: dict[str, str | list[str] | None],
 ) -> bool:
     # Los nombres de campo se interpolan en el SQL: solo se admiten los conocidos.
     if not changes:
@@ -97,13 +123,19 @@ def update_card(
     unknown_fields = set(changes) - EDITABLE_CARD_FIELDS
     if unknown_fields:
         raise ValueError(f"Campos no editables: {', '.join(sorted(unknown_fields))}.")
-    assignments = ", ".join(f"{field} = ?" for field in changes)
-    query = (
-        f"UPDATE cards SET {assignments} "  # noqa: S608 - campos validados arriba
-        "WHERE id = ? AND column_id IN (SELECT id FROM columns WHERE board_id = ?)"
-    )
-    result = connection.execute(query, [*changes.values(), card_id, board_id])
-    return result.rowcount > 0
+    if not card_exists(connection, board_id, card_id):
+        return False
+    _require_member(connection, board_id, changes.get("assignee_id"))
+    fields = {field: value for field, value in changes.items() if field != "labels"}
+    if fields:
+        assignments = ", ".join(f"{field} = ?" for field in fields)
+        connection.execute(
+            f"UPDATE cards SET {assignments} WHERE id = ?",  # noqa: S608 - campos validados arriba
+            [*fields.values(), card_id],
+        )
+    if "labels" in changes:
+        _set_labels(connection, card_id, changes["labels"])
+    return True
 
 
 def delete_card(connection: sqlite3.Connection, board_id: str, card_id: str) -> bool:
@@ -126,10 +158,12 @@ def reorder_card(
     card_id: str,
     target_column_id: str,
     target_position: int,
-) -> None:
+) -> bool:
+    """Mueve la tarjeta; True si cambia de columna y no solo de posición."""
     source_column_id = _card_column_id(connection, board_id, card_id)
-    if source_column_id is None or not _column_exists(
-        connection, board_id, target_column_id
+    if (
+        source_column_id is None
+        or column_title(connection, board_id, target_column_id) is None
     ):
         raise LookupError("No existe la tarjeta o la columna.")
 
@@ -141,7 +175,7 @@ def reorder_card(
             raise ValueError("La posición está fuera del rango de la columna.")
         source_ids.insert(target_position, card_id)
         normalize_card_positions(connection, source_column_id, source_ids)
-        return
+        return False
 
     target_ids = _column_card_ids(connection, target_column_id)
     if target_position > len(target_ids):
@@ -155,3 +189,4 @@ def reorder_card(
     target_ids.insert(target_position, card_id)
     normalize_card_positions(connection, source_column_id, source_ids)
     normalize_card_positions(connection, target_column_id, target_ids)
+    return True

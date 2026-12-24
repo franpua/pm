@@ -8,15 +8,30 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.ai import openrouter
-from app.database import DEMO_PASSWORD, DEMO_USERNAME
+from app.database import DEMO_BOARD_ID, DEMO_PASSWORD, DEMO_USERNAME
+
+BOARD_URL = f"/api/boards/{DEMO_BOARD_ID}"
+CHAT_URL = f"{BOARD_URL}/chat"
+DEMO_USER = {"id": "demo-user", "username": DEMO_USERNAME, "is_admin": True}
 
 
-def login(client: TestClient) -> None:
+def login(
+    client: TestClient, username: str = DEMO_USERNAME, password: str = DEMO_PASSWORD
+) -> None:
     response = client.post(
         "/api/auth/login",
-        json={"username": DEMO_USERNAME, "password": DEMO_PASSWORD},
+        json={"username": username, "password": password},
     )
     assert response.status_code == 200
+
+
+def register(client: TestClient, username: str, password: str = "clave-segura") -> str:
+    """Crea una cuenta, deja su sesión iniciada en ``client`` y devuelve su id."""
+    response = client.post(
+        "/api/auth/register", json={"username": username, "password": password}
+    )
+    assert response.status_code == 201
+    return response.json()["id"]
 
 
 def mock_openrouter(

@@ -5,11 +5,12 @@ import { SendIcon } from "@/components/Icons";
 import type { ChatMessage } from "@/lib/api";
 
 type ChatPanelProps = {
-  onSend: (message: string, history: ChatMessage[]) => Promise<string>;
+  messages: ChatMessage[];
+  // Quien llama añade el mensaje y la respuesta a messages.
+  onSend: (message: string) => Promise<void>;
 };
 
-export const ChatPanel = ({ onSend }: ChatPanelProps) => {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+export const ChatPanel = ({ messages, onSend }: ChatPanelProps) => {
   const [draft, setDraft] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [isSending, setIsSending] = useState(false);
@@ -32,12 +33,7 @@ export const ChatPanel = ({ onSend }: ChatPanelProps) => {
     setErrorMessage("");
     setIsSending(true);
     try {
-      const reply = await onSend(message, messages);
-      setMessages((current) => [
-        ...current,
-        { role: "user", content: message },
-        { role: "assistant", content: reply },
-      ]);
+      await onSend(message);
       setDraft("");
     } catch (error) {
       setErrorMessage(

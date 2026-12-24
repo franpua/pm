@@ -1,17 +1,23 @@
 import { useState, type FormEvent } from "react";
-import { MAX_CARD_DETAILS_LENGTH, MAX_CARD_TITLE_LENGTH } from "@/lib/kanban";
+import {
+  MAX_CARD_DETAILS_LENGTH,
+  MAX_CARD_TITLE_LENGTH,
+  emptyCard,
+  type CardInput,
+  type Member,
+} from "@/lib/kanban";
 import { requiredField } from "@/lib/requiredField";
+import { CardMetaFields } from "@/components/CardMetaFields";
 import { AddIcon, CloseIcon } from "@/components/Icons";
 
-const initialFormState = { title: "", details: "" };
-
 type NewCardFormProps = {
-  onAdd: (title: string, details: string) => Promise<boolean>;
+  members: Member[];
+  onAdd: (card: CardInput) => Promise<boolean>;
 };
 
-export const NewCardForm = ({ onAdd }: NewCardFormProps) => {
+export const NewCardForm = ({ members, onAdd }: NewCardFormProps) => {
   const [isOpen, setIsOpen] = useState(false);
-  const [formState, setFormState] = useState(initialFormState);
+  const [formState, setFormState] = useState(emptyCard);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -21,8 +27,13 @@ export const NewCardForm = ({ onAdd }: NewCardFormProps) => {
     }
     setIsSubmitting(true);
     try {
-      if (await onAdd(formState.title.trim(), formState.details.trim())) {
-        setFormState(initialFormState);
+      const added = await onAdd({
+        ...formState,
+        title: formState.title.trim(),
+        details: formState.details.trim(),
+      });
+      if (added) {
+        setFormState(emptyCard);
         setIsOpen(false);
       }
     } finally {
@@ -59,6 +70,12 @@ export const NewCardForm = ({ onAdd }: NewCardFormProps) => {
             rows={3}
             className="w-full resize-none rounded-xl border border-[var(--stroke)] bg-white px-3 py-2 text-sm text-[var(--gray-text)] outline-none transition focus:border-[var(--primary-blue)]"
           />
+          <CardMetaFields
+            labelSuffix="de la nueva tarjeta"
+            value={formState}
+            members={members}
+            onChange={setFormState}
+          />
           <div className="flex items-center gap-2">
             <button
               type="submit"
@@ -71,7 +88,7 @@ export const NewCardForm = ({ onAdd }: NewCardFormProps) => {
               type="button"
               onClick={() => {
                 setIsOpen(false);
-                setFormState(initialFormState);
+                setFormState(emptyCard);
               }}
               aria-label="Cancelar"
               title="Cancelar"

@@ -2,49 +2,63 @@ import clsx from "clsx";
 import { useRef, useState } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { MAX_COLUMN_TITLE_LENGTH, type Card, type Column } from "@/lib/kanban";
+import {
+  MAX_COLUMN_TITLE_LENGTH,
+  type Card,
+  type CardInput,
+  type Column,
+  type Member,
+} from "@/lib/kanban";
 import { KanbanCard } from "@/components/KanbanCard";
 import { NewCardForm } from "@/components/NewCardForm";
 
 type KanbanColumnProps = {
   column: Column;
+  // Tarjetas visibles con los filtros activos.
   cards: Card[];
+  isDone: boolean;
+  members: Member[];
+  isFiltering: boolean;
   // Las posiciones se calculan sobre el tablero confirmado por el servidor.
   dragDisabled: boolean;
   onRename: (columnId: string, title: string) => Promise<boolean>;
-  onAddCard: (columnId: string, title: string, details: string) => Promise<boolean>;
+  onAddCard: (columnId: string, card: CardInput) => Promise<boolean>;
   onDeleteCard: (cardId: string) => void;
-  onUpdateCard: (
-    cardId: string,
-    title: string,
-    details: string
-  ) => Promise<boolean>;
+  onOpenCard: (cardId: string) => void;
+  onUpdateCard: (cardId: string, changes: Partial<CardInput>) => Promise<boolean>;
 };
 
 export const KanbanColumn = ({
   column,
   cards,
+  isDone,
+  members,
+  isFiltering,
   dragDisabled,
   onRename,
   onAddCard,
   onDeleteCard,
+  onOpenCard,
   onUpdateCard,
 }: KanbanColumnProps) => {
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const skipRenameRef = useRef(false);
   const { setNodeRef, isOver } = useDroppable({ id: column.id });
 
-  const cardCount = `${cards.length} ${cards.length === 1 ? "tarjeta" : "tarjetas"}`;
+  const total = column.cardIds.length;
+  const cardCount = `${isFiltering ? `${cards.length} de ` : ""}${total} ${total === 1 ? "tarjeta" : "tarjetas"}`;
 
   const handleRename = async () => {
     if (titleDraft === null) {
       return;
     }
-    if (titleDraft.trim() === column.title) {
+    // Un nombre vacío no se guarda: se recupera el actual.
+    const title = titleDraft.trim();
+    if (!title || title === column.title) {
       setTitleDraft(null);
       return;
     }
-    if (await onRename(column.id, titleDraft)) {
+    if (await onRename(column.id, title)) {
       setTitleDraft(null);
     }
   };
@@ -88,13 +102,15 @@ export const KanbanColumn = ({
           title={cardCount}
           className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-xs font-semibold text-[var(--gray-text)]"
         >
-          <span aria-hidden="true">{cards.length}</span>
+          <span aria-hidden="true">
+            {isFiltering ? `${cards.length}/${total}` : total}
+          </span>
           <span className="sr-only">{cardCount}</span>
         </span>
       </div>
       <div className="mt-3 flex flex-1 flex-col gap-2">
         <SortableContext
-          items={column.cardIds}
+          items={cards.map(({ id }) => id)}
           strategy={verticalListSortingStrategy}
           disabled={dragDisabled}
         >
@@ -102,19 +118,25 @@ export const KanbanColumn = ({
             <KanbanCard
               key={card.id}
               card={card}
+              isDone={isDone}
+              members={members}
               onDelete={onDeleteCard}
+              onOpenCard={onOpenCard}
               onUpdate={onUpdateCard}
             />
           ))}
         </SortableContext>
         {cards.length === 0 && (
           <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-[var(--stroke)] px-3 py-6 text-center text-xs font-medium text-[var(--gray-text)]">
-            Suelta una tarjeta aquí
+            {isFiltering && total > 0
+              ? "Ninguna tarjeta coincide"
+              : "Suelta una tarjeta aquí"}
           </div>
         )}
       </div>
       <NewCardForm
-        onAdd={(title, details) => onAddCard(column.id, title, details)}
+        members={members}
+        onAdd={(card) => onAddCard(column.id, card)}
       />
     </section>
   );

@@ -9,8 +9,9 @@
   --surface: #f7f8fb;
   --surface-strong: #ffffff;
   --stroke: rgba(3, 33, 71, 0.08);
-  /* Alto de la ventana menos la cabecera (3.5rem) y los márgenes (3 x 0.75rem). */
-  --panel-height: max(420px, calc(100dvh - 5.75rem));
+  /* Alto de la ventana menos la cabecera (3.5rem), la barra del tablero (2.25rem)
+     y los márgenes (4 x 0.75rem). */
+  --panel-height: max(420px, calc(100dvh - 8.75rem));
   --shadow: 0 18px 40px rgba(3, 33, 71, 0.12);
 }
 
@@ -33,4 +34,22 @@ body {
 
 .font-display {
   font-family: var(--font-display), "Segoe UI", sans-serif;
+}
+
+@layer components {
+  .field {
+    @apply rounded-xl border border-[var(--stroke)] bg-white px-3 py-2 text-sm text-[var(--navy-dark)] transition outline-none focus:border-[var(--primary-blue)];
+  }
+  .button-primary {
+    @apply rounded-full bg-[var(--secondary-purple)] px-4 py-2 text-sm font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .button-secondary {
+    @apply rounded-full border border-[var(--stroke)] px-4 py-2 text-sm font-semibold text-[var(--gray-text)] transition hover:border-[var(--primary-blue)] hover:text-[var(--navy-dark)] disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .button-icon {
+    @apply rounded-md p-1.5 text-[var(--gray-text)] transition hover:bg-[var(--surface)] hover:text-[var(--navy-dark)] focus-visible:outline-2 focus-visible:outline-[var(--primary-blue)] disabled:cursor-not-allowed disabled:opacity-40;
+  }
+  .panel {
+    @apply rounded-2xl border border-[var(--stroke)] bg-white p-5;
+  }
 }

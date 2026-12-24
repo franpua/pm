@@ -1,6 +1,7 @@
 import json
 import os
 from collections.abc import Sequence
+from datetime import date
 
 import httpx
 
@@ -57,7 +58,9 @@ async def _request_completion(
                 json=body,
             )
     except httpx.HTTPError as error:
-        raise OpenRouterConnectionError("No se pudo conectar con OpenRouter.") from error
+        raise OpenRouterConnectionError(
+            "No se pudo conectar con OpenRouter."
+        ) from error
 
     if not response.is_success:
         raise OpenRouterProviderError(
@@ -94,7 +97,11 @@ async def complete_chat(
         {
             "role": "user",
             "content": json.dumps(
-                {"message": message, "board": board},
+                {
+                    "message": message,
+                    "today": date.today().isoformat(),
+                    "board": board,
+                },
                 ensure_ascii=False,
                 separators=(",", ":"),
             ),

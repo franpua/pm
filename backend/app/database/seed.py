@@ -6,6 +6,7 @@ DEMO_USERNAME = "usuario"
 DEMO_PASSWORD = "contraseña"  # noqa: S105 - credencial pública de demostración (AGENTS.md)
 DEMO_USER_ID = "demo-user"
 DEMO_BOARD_ID = "board-demo"
+DEMO_BOARD_NAME = "Tablero Kanban"
 
 INITIAL_COLUMNS = [
     ("col-backlog", "Pendiente"),
@@ -77,20 +78,20 @@ INITIAL_CARDS = [
 
 
 def seed_demo_data(connection: sqlite3.Connection) -> None:
-    """Crea el usuario de demostración y su tablero si aún no existen."""
-    demo_user = connection.execute(
-        "SELECT id FROM users WHERE id = ?", (DEMO_USER_ID,)
-    ).fetchone()
-    if demo_user is not None:
+    """Crea la cuenta de demostración, administradora, solo si no hay usuarios.
+
+    Si un administrador la elimina, no debe reaparecer al reiniciar.
+    """
+    if connection.execute("SELECT 1 FROM users").fetchone() is not None:
         return
 
     connection.execute(
-        "INSERT INTO users (id, username, password_hash) VALUES (?, ?, ?)",
+        "INSERT INTO users (id, username, password_hash, is_admin) VALUES (?, ?, ?, 1)",
         (DEMO_USER_ID, DEMO_USERNAME, hash_password(DEMO_PASSWORD)),
     )
     connection.execute(
-        "INSERT INTO boards (id, user_id) VALUES (?, ?)",
-        (DEMO_BOARD_ID, DEMO_USER_ID),
+        "INSERT INTO boards (id, user_id, name) VALUES (?, ?, ?)",
+        (DEMO_BOARD_ID, DEMO_USER_ID, DEMO_BOARD_NAME),
     )
     connection.executemany(
         "INSERT INTO columns (id, board_id, title, position) VALUES (?, ?, ?, ?)",

@@ -8,18 +8,28 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { KanbanBoard } from "@/components/KanbanBoard";
+import { ProjectApp } from "@/components/ProjectApp";
 import { api, ApiError } from "@/lib/api";
 import {
   MAX_CARD_DETAILS_LENGTH,
   MAX_CARD_TITLE_LENGTH,
   MAX_COLUMN_TITLE_LENGTH,
+  emptyCard,
   type BoardData,
 } from "@/lib/kanban";
 import { initialData } from "@/test/board";
 
 let serverAuthenticated = false;
 let serverBoard: BoardData;
+const demoUser = { id: "demo-user", username: "usuario", is_admin: true };
+const demoSummary = {
+  id: "board-demo",
+  name: "Tablero Kanban",
+  card_count: 8,
+  done_count: 2,
+  owner: "usuario",
+  is_owner: true,
+};
 
 const cloneBoard = () =>
   JSON.parse(JSON.stringify(serverBoard)) as BoardData;
@@ -34,10 +44,11 @@ const signIn = async (
   await userEvent.click(screen.getByRole("button", { name: "Entrar" }));
 };
 
-describe("KanbanBoard", () => {
+describe("ProjectApp", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     localStorage.clear();
+    window.history.replaceState(null, "", "/");
     serverAuthenticated = false;
     serverBoard = JSON.parse(JSON.stringify(initialData)) as BoardData;
 
@@ -45,7 +56,7 @@ describe("KanbanBoard", () => {
       if (!serverAuthenticated) {
         throw new ApiError("Inicia sesión para continuar.", 401);
       }
-      return { username: "usuario" };
+      return demoUser;
     });
     vi.spyOn(api, "login").mockImplementation(async (username, password) => {
       if (username !== "usuario" || password !== "contraseña") {
@@ -55,13 +66,14 @@ describe("KanbanBoard", () => {
         );
       }
       serverAuthenticated = true;
-      return { username };
+      return demoUser;
     });
     vi.spyOn(api, "logout").mockImplementation(async () => {
       serverAuthenticated = false;
     });
+    vi.spyOn(api, "listBoards").mockResolvedValue([demoSummary]);
     vi.spyOn(api, "getBoard").mockImplementation(async () => cloneBoard());
-    vi.spyOn(api, "renameColumn").mockImplementation(async (columnId, title) => {
+    vi.spyOn(api, "renameColumn").mockImplementation(async (_boardId, columnId, title) => {
       const column = serverBoard.columns.find(({ id }) => id === columnId);
       if (!column) {
         throw new ApiError("No existe la columna.", 404);
@@ -70,24 +82,27 @@ describe("KanbanBoard", () => {
       return cloneBoard();
     });
     vi.spyOn(api, "createCard").mockImplementation(
-      async (columnId, title, details) => {
+      async (_boardId, columnId, card) => {
         const column = serverBoard.columns.find(({ id }) => id === columnId);
         if (!column) {
           throw new ApiError("No existe la columna.", 404);
         }
         const id = "card-new";
-        serverBoard.cards[id] = { id, title, details };
+        serverBoard.cards[id] = { id, comment_count: 0, subtasks: [], ...card };
         column.cardIds.push(id);
         return cloneBoard();
       }
     );
     vi.spyOn(api, "updateCard").mockImplementation(
-      async (cardId, title, details) => {
-        serverBoard.cards[cardId] = { id: cardId, title, details };
+      async (_boardId, cardId, card) => {
+        serverBoard.cards[cardId] = {
+          ...serverBoard.cards[cardId],
+          ...card,
+        };
         return cloneBoard();
       }
     );
-    vi.spyOn(api, "deleteCard").mockImplementation(async (cardId) => {
+    vi.spyOn(api, "deleteCard").mockImplementation(async (_boardId, cardId) => {
       delete serverBoard.cards[cardId];
       serverBoard.columns = serverBoard.columns.map((column) => ({
         ...column,
@@ -96,7 +111,7 @@ describe("KanbanBoard", () => {
       return cloneBoard();
     });
     vi.spyOn(api, "moveCard").mockResolvedValue(cloneBoard());
-    vi.spyOn(api, "chat").mockImplementation(async (message, history) => {
+    vi.spyOn(api, "chat").mockImplementation(async (_boardId, message, history) => {
       if (message === "Actualiza objetivos") {
         serverBoard.cards["card-1"].title = "Objetivos desde el chat";
       }
@@ -111,7 +126,7 @@ describe("KanbanBoard", () => {
   });
 
   it("uses the backend to reject invalid credentials", async () => {
-    render(<KanbanBoard />);
+    render(<ProjectApp />);
     await signIn("usuario", "incorrecta");
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -122,13 +137,13 @@ describe("KanbanBoard", () => {
   });
 
   it("logs in, loads the backend board, and logs out through the API", async () => {
-    render(<KanbanBoard />);
+    render(<ProjectApp />);
     await signIn();
 
     expect(await screen.findByRole("heading", { name: "Tablero Kanban" })).toBeVisible();
     expect(api.login).toHaveBeenCalledWith("usuario", "contraseña");
-    expect(api.getBoard).toHaveBeenCalled();
-    expect(screen.getAllByTestId(/column-/i)).toHaveLength(5);
+    expect(await screen.findAllByTestId(/column-/i)).toHaveLength(5);
+    expect(api.getBoard).toHaveBeenCalledWith("board-demo");
     expect(localStorage.length).toBe(0);
 
     await userEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }));
@@ -142,7 +157,7 @@ describe("KanbanBoard", () => {
     serverAuthenticated = true;
     let finishRename: () => void = () => {};
     vi.mocked(api.renameColumn).mockImplementationOnce(
-      (columnId, title) =>
+      (_boardId, columnId, title) =>
         new Promise<BoardData>((resolve, reject) => {
           finishRename = () => {
             if (!serverAuthenticated) {
@@ -154,8 +169,8 @@ describe("KanbanBoard", () => {
           };
         })
     );
-    render(<KanbanBoard />);
-    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    render(<ProjectApp />);
+    await screen.findAllByTestId(/column-/i);
     const input = within(screen.getAllByTestId(/column-/i)[0]).getByLabelText(
       "Nombre de la columna"
     );
@@ -183,25 +198,25 @@ describe("KanbanBoard", () => {
 
   it("restores the server session and board when reloaded", async () => {
     serverAuthenticated = true;
-    render(<KanbanBoard />);
+    render(<ProjectApp />);
 
     expect(await screen.findByRole("heading", { name: "Tablero Kanban" })).toBeVisible();
     expect(api.currentUser).toHaveBeenCalled();
-    expect(api.getBoard).toHaveBeenCalled();
+    expect(await screen.findAllByTestId(/column-/i)).toHaveLength(5);
   });
 
   it("shows a session load error and recovers when retrying", async () => {
     serverAuthenticated = true;
     let resolveRetry: () => void = () => {};
-    vi.mocked(api.getBoard)
+    vi.mocked(api.listBoards)
       .mockRejectedValueOnce(new ApiError("Servidor no disponible.", 503))
       .mockImplementationOnce(
         () =>
-          new Promise<BoardData>((resolve) => {
-            resolveRetry = () => resolve(cloneBoard());
+          new Promise((resolve) => {
+            resolveRetry = () => resolve([demoSummary]);
           })
       );
-    render(<KanbanBoard />);
+    render(<ProjectApp />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "No se pudo cargar la sesión: Servidor no disponible."
@@ -212,13 +227,13 @@ describe("KanbanBoard", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     resolveRetry();
     expect(await screen.findByRole("heading", { name: "Tablero Kanban" })).toBeVisible();
-    expect(api.getBoard).toHaveBeenCalledTimes(2);
+    expect(api.listBoards).toHaveBeenCalledTimes(2);
   });
 
   it("saves a column rename through the backend", async () => {
     serverAuthenticated = true;
-    render(<KanbanBoard />);
-    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    render(<ProjectApp />);
+    await screen.findAllByTestId(/column-/i);
     const column = screen.getAllByTestId(/column-/i)[0];
     const input = within(column).getByLabelText("Nombre de la columna");
     await userEvent.clear(input);
@@ -227,6 +242,7 @@ describe("KanbanBoard", () => {
 
     expect(await screen.findByDisplayValue("Prioridades")).toBeVisible();
     expect(api.renameColumn).toHaveBeenCalledWith(
+      "board-demo",
       "col-backlog",
       "Prioridades"
     );
@@ -234,8 +250,8 @@ describe("KanbanBoard", () => {
 
   it("cancels a column rename with Escape without sending a request", async () => {
     serverAuthenticated = true;
-    render(<KanbanBoard />);
-    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    render(<ProjectApp />);
+    await screen.findAllByTestId(/column-/i);
     const column = screen.getAllByTestId(/column-/i)[0];
     const input = within(column).getByLabelText("Nombre de la columna");
     await userEvent.clear(input);
@@ -248,8 +264,8 @@ describe("KanbanBoard", () => {
 
   it("limits board fields to the server lengths", async () => {
     serverAuthenticated = true;
-    render(<KanbanBoard />);
-    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    render(<ProjectApp />);
+    await screen.findAllByTestId(/column-/i);
     const column = screen.getAllByTestId(/column-/i)[0];
 
     const columnTitle = within(column).getByLabelText("Nombre de la columna");
@@ -282,8 +298,8 @@ describe("KanbanBoard", () => {
 
   it("creates and deletes cards through the backend", async () => {
     serverAuthenticated = true;
-    render(<KanbanBoard />);
-    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    render(<ProjectApp />);
+    await screen.findAllByTestId(/column-/i);
     const column = screen.getAllByTestId(/column-/i)[0];
     await userEvent.click(
       within(column).getByRole("button", { name: /añadir una tarjeta/i })
@@ -302,9 +318,9 @@ describe("KanbanBoard", () => {
 
     expect(await within(column).findByText("Nueva tarea")).toBeVisible();
     expect(api.createCard).toHaveBeenCalledWith(
+      "board-demo",
       "col-backlog",
-      "Nueva tarea",
-      "Descripción"
+      { ...emptyCard, title: "Nueva tarea", details: "Descripción" }
     );
 
     await userEvent.click(
@@ -318,14 +334,14 @@ describe("KanbanBoard", () => {
     await waitFor(() =>
       expect(within(column).queryByText("Nueva tarea")).not.toBeInTheDocument()
     );
-    expect(api.deleteCard).toHaveBeenCalledWith("card-new");
+    expect(api.deleteCard).toHaveBeenCalledWith("board-demo", "card-new");
     expect(await within(column).queryByText("Nueva tarea")).not.toBeInTheDocument();
   });
 
   it("keeps the card when the deletion is not confirmed", async () => {
     serverAuthenticated = true;
-    render(<KanbanBoard />);
-    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    render(<ProjectApp />);
+    await screen.findAllByTestId(/column-/i);
     const card = screen.getByTestId("card-card-1");
 
     await userEvent.click(
@@ -345,8 +361,8 @@ describe("KanbanBoard", () => {
 
   it("creates a card without details as empty, without placeholder text", async () => {
     serverAuthenticated = true;
-    render(<KanbanBoard />);
-    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    render(<ProjectApp />);
+    await screen.findAllByTestId(/column-/i);
     const column = screen.getAllByTestId(/column-/i)[0];
     await userEvent.click(
       within(column).getByRole("button", { name: /añadir una tarjeta/i })
@@ -361,17 +377,17 @@ describe("KanbanBoard", () => {
 
     expect(await within(column).findByText("Tarea sin detalles")).toBeVisible();
     expect(api.createCard).toHaveBeenCalledWith(
+      "board-demo",
       "col-backlog",
-      "Tarea sin detalles",
-      ""
+      { ...emptyCard, title: "Tarea sin detalles" }
     );
     expect(screen.getByTestId("card-card-new").querySelector("p")).toBeNull();
   });
 
   it("edits a card through the backend", async () => {
     serverAuthenticated = true;
-    render(<KanbanBoard />);
-    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    render(<ProjectApp />);
+    await screen.findAllByTestId(/column-/i);
     const card = screen.getByTestId("card-card-1");
     await userEvent.click(
       within(card).getByRole("button", {
@@ -393,16 +409,16 @@ describe("KanbanBoard", () => {
 
     expect(await within(card).findByText("Objetivos actualizados")).toBeVisible();
     expect(api.updateCard).toHaveBeenCalledWith(
+      "board-demo",
       "card-1",
-      "Objetivos actualizados",
-      initialData.cards["card-1"].details
+      { title: "Objetivos actualizados" }
     );
   });
 
   it("keeps the chat visible and applies the returned board after a reply", async () => {
     serverAuthenticated = true;
-    render(<KanbanBoard />);
-    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    render(<ProjectApp />);
+    await screen.findAllByTestId(/column-/i);
 
     expect(screen.getByRole("complementary", { name: "Chat con IA" })).toBeVisible();
     const input = screen.getByRole("textbox", { name: "Tu mensaje" });
@@ -414,7 +430,7 @@ describe("KanbanBoard", () => {
     expect(await screen.findByText("He actualizado el tablero.")).toBeVisible();
     expect(screen.getByText("Objetivos desde el chat")).toBeVisible();
     expect(input).toHaveValue("");
-    expect(api.chat).toHaveBeenCalledWith("Actualiza objetivos", []);
+    expect(api.chat).toHaveBeenCalledWith("board-demo", "Actualiza objetivos", []);
 
     await userEvent.type(input, "¿Qué contexto tienes?");
     await userEvent.keyboard("{Enter}");
@@ -422,7 +438,7 @@ describe("KanbanBoard", () => {
     expect(
       await screen.findByText("He tenido en cuenta el contexto anterior.")
     ).toBeVisible();
-    expect(api.chat).toHaveBeenLastCalledWith("¿Qué contexto tienes?", [
+    expect(api.chat).toHaveBeenLastCalledWith("board-demo", "¿Qué contexto tienes?", [
       { role: "user", content: "Actualiza objetivos" },
       { role: "assistant", content: "He actualizado el tablero." },
     ]);
@@ -430,8 +446,8 @@ describe("KanbanBoard", () => {
 
   it("does not send the chat message while an IME composition is active", async () => {
     serverAuthenticated = true;
-    render(<KanbanBoard />);
-    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    render(<ProjectApp />);
+    await screen.findAllByTestId(/column-/i);
     const input = screen.getByRole("textbox", { name: "Tu mensaje" });
     await userEvent.type(input, "にほんご");
 
@@ -442,7 +458,7 @@ describe("KanbanBoard", () => {
     expect(input).toHaveValue("にほんご");
 
     fireEvent.keyDown(input, { key: "Enter" });
-    await waitFor(() => expect(api.chat).toHaveBeenCalledWith("にほんご", []));
+    await waitFor(() => expect(api.chat).toHaveBeenCalledWith("board-demo", "にほんご", []));
   });
 
   it("shows a recoverable chat error and keeps the draft for retry", async () => {
@@ -453,8 +469,8 @@ describe("KanbanBoard", () => {
         reply: "Ya está disponible.",
         board: cloneBoard(),
       });
-    render(<KanbanBoard />);
-    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    render(<ProjectApp />);
+    await screen.findAllByTestId(/column-/i);
     const input = screen.getByRole("textbox", { name: "Tu mensaje" });
     await userEvent.type(input, "Intenta otra vez");
     await userEvent.click(
@@ -489,8 +505,8 @@ describe("KanbanBoard", () => {
         resolveChat = resolve;
       })
     );
-    render(<KanbanBoard />);
-    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    render(<ProjectApp />);
+    await screen.findAllByTestId(/column-/i);
     const input = screen.getByRole("textbox", { name: "Tu mensaje" });
     const button = screen.getByRole("button", { name: "Enviar mensaje" });
     await userEvent.type(input, "Espera la respuesta");
@@ -523,8 +539,8 @@ describe("KanbanBoard", () => {
     vi.mocked(api.createCard).mockRejectedValueOnce(
       new Error("No se pudo conectar con el servidor.")
     );
-    render(<KanbanBoard />);
-    await screen.findByRole("heading", { name: "Tablero Kanban" });
+    render(<ProjectApp />);
+    await screen.findAllByTestId(/column-/i);
     const column = screen.getAllByTestId(/column-/i)[0];
     await userEvent.click(
       within(column).getByRole("button", { name: /añadir una tarjeta/i })
@@ -538,7 +554,7 @@ describe("KanbanBoard", () => {
     );
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "No se pudo guardar el cambio: No se pudo conectar con el servidor."
+      "No se pudo completar la operación: No se pudo conectar con el servidor."
     );
     expect(
       within(column).getByPlaceholderText("Título de la tarjeta")

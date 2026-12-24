@@ -49,6 +49,14 @@ export const SendIcon = strokeIcon(
   <path d="M4 12 20 4l-5 16-3.5-6.5L4 12ZM11.5 13.5 20 4" />
 );
 
+export const CommentIcon = strokeIcon(
+  <path d="M4 5h16v11H11l-5 4v-4H4V5Z" />
+);
+
+export const UpIcon = strokeIcon(<path d="M12 19V5M6 11l6-6 6 6" />);
+
+export const DownIcon = strokeIcon(<path d="M12 5v14M6 13l6 6 6-6" />);
+
 export const GripIcon = () => (
   <svg
     aria-hidden="true"

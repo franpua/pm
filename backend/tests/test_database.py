@@ -7,24 +7,22 @@ from fastapi.testclient import TestClient
 
 from app.database import (
     DEMO_BOARD_ID,
-    DEMO_USER_ID,
     connect,
     delete_card,
-    find_board_id,
     initialize_database,
     read_board,
     reorder_card,
     update_card,
 )
 from app.main import create_app
-from tests.support import login
+from tests.support import BOARD_URL, login
 
 
 def test_new_database_is_seeded_and_reinitialization_preserves_changes(
     client: TestClient, database_path: Path, static_dir: Path
 ) -> None:
     login(client)
-    board = client.get("/api/board").json()
+    board = client.get(BOARD_URL).json()
 
     assert len(board["columns"]) == 5
     assert len(board["cards"]) == 8
@@ -36,16 +34,16 @@ def test_new_database_is_seeded_and_reinitialization_preserves_changes(
         "Hecho",
     ]
 
-    client.patch("/api/columns/col-backlog", json={"title": "Prioridades"})
+    client.patch(f"{BOARD_URL}/columns/col-backlog", json={"title": "Prioridades"})
     client.post(
-        "/api/columns/col-backlog/cards",
+        f"{BOARD_URL}/columns/col-backlog/cards",
         json={"title": "Persistir tras reiniciar", "details": "Prueba"},
     )
     app = create_app(database_path, static_dir)
     with TestClient(app) as restarted_client:
-        assert restarted_client.get("/api/board").status_code == 401
+        assert restarted_client.get(BOARD_URL).status_code == 401
         login(restarted_client)
-        persisted_board = restarted_client.get("/api/board").json()
+        persisted_board = restarted_client.get(BOARD_URL).json()
 
     assert persisted_board["columns"][0]["title"] == "Prioridades"
     assert len(persisted_board["cards"]) == 9
@@ -77,8 +75,8 @@ def test_database_constraints_and_foreign_keys(database_path: Path) -> None:
     with closing(connect(database_path)) as connection:
         with pytest.raises(sqlite3.IntegrityError):
             connection.execute(
-                "INSERT INTO boards (id, user_id) VALUES (?, ?)",
-                ("second-board", "demo-user"),
+                "INSERT INTO boards (id, user_id, name) VALUES (?, ?, ?)",
+                ("orphan-board", "missing-user", "Huérfano"),
             )
         with pytest.raises(sqlite3.IntegrityError):
             connection.execute(
@@ -88,10 +86,8 @@ def test_database_constraints_and_foreign_keys(database_path: Path) -> None:
             )
 
 
-
-
 def board_columns(connection: sqlite3.Connection) -> dict[str, list[str]]:
-    board = read_board(connection, find_board_id(connection, DEMO_USER_ID))
+    board = read_board(connection, DEMO_BOARD_ID)
     return {column["id"]: column["cardIds"] for column in board["columns"]}
 
 
@@ -101,14 +97,6 @@ def card_positions(connection: sqlite3.Connection, column_id: str) -> list[int]:
         (column_id,),
     ).fetchall()
     return [row["position"] for row in rows]
-
-
-def test_find_board_id_requires_existing_board(database_path: Path) -> None:
-    initialize_database(database_path)
-    with closing(connect(database_path)) as connection:
-        assert find_board_id(connection, DEMO_USER_ID) == DEMO_BOARD_ID
-        with pytest.raises(LookupError):
-            find_board_id(connection, "otro-usuario")
 
 
 def test_delete_card_compacts_positions(database_path: Path) -> None:

@@ -3,8 +3,8 @@ import sqlite3
 import pytest
 from fastapi.testclient import TestClient
 
-from app.routers import board as board_router
-from tests.support import login
+from app.routers import boards as board_router
+from tests.support import BOARD_URL, login
 
 
 def test_health_and_static_html(client: TestClient) -> None:
@@ -37,9 +37,8 @@ def test_database_errors_return_explicit_json(
         raise error
 
     monkeypatch.setattr(board_router, "read_board", fail)
-    response = client.get("/api/board")
+    response = client.get(BOARD_URL)
 
     assert response.status_code == expected_status
     assert set(response.json()) == {"detail"}
     assert "database" not in response.json()["detail"]
-

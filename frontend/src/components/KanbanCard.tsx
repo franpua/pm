@@ -8,20 +8,42 @@ import {
   MAX_CARD_DETAILS_LENGTH,
   MAX_CARD_TITLE_LENGTH,
   type Card,
+  type CardInput,
+  type Member,
 } from "@/lib/kanban";
 import { requiredField } from "@/lib/requiredField";
-import { CloseIcon, DeleteIcon, EditIcon, GripIcon } from "@/components/Icons";
+import { CardBadges } from "@/components/CardBadges";
+import { CardMetaFields } from "@/components/CardMetaFields";
+import {
+  CloseIcon,
+  CommentIcon,
+  DeleteIcon,
+  EditIcon,
+  GripIcon,
+} from "@/components/Icons";
 
 type KanbanCardProps = {
   card: Card;
+  isDone: boolean;
+  members: Member[];
   onDelete: (cardId: string) => void;
-  onUpdate: (cardId: string, title: string, details: string) => Promise<boolean>;
+  onOpenCard: (cardId: string) => void;
+  onUpdate: (cardId: string, changes: Partial<CardInput>) => Promise<boolean>;
 };
 
-export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
-  const [isEditing, setIsEditing] = useState(false);
-  const [title, setTitle] = useState(card.title);
-  const [details, setDetails] = useState(card.details);
+export const KanbanCard = ({
+  card,
+  isDone,
+  members,
+  onDelete,
+  onOpenCard,
+  onUpdate,
+}: KanbanCardProps) => {
+  // null cuando no se está editando.
+  const [draft, setDraft] = useState<CardInput | null>(null);
+  // La tarjeta al empezar a editar: solo se envían los campos cambiados, para no
+  // deshacer lo que otra persona haya guardado mientras tanto.
+  const [original, setOriginal] = useState(card);
   const {
     attributes,
     listeners,
@@ -38,8 +60,27 @@ export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
 
   const handleUpdate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (await onUpdate(card.id, title, details)) {
-      setIsEditing(false);
+    if (!draft?.title.trim()) {
+      return;
+    }
+    const edited: CardInput = {
+      ...draft,
+      title: draft.title.trim(),
+      details: draft.details.trim(),
+    };
+    const changes: Partial<CardInput> = Object.fromEntries(
+      Object.entries(edited).filter(
+        ([field, value]) =>
+          // Las etiquetas son una lista: se comparan por contenido.
+          JSON.stringify(value) !==
+          JSON.stringify(original[field as keyof CardInput])
+      )
+    );
+    if (
+      Object.keys(changes).length === 0 ||
+      (await onUpdate(card.id, changes))
+    ) {
+      setDraft(null);
     }
   };
 
@@ -59,30 +100,38 @@ export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
       )}
       // El ratón arrastra desde toda la tarjeta; el teclado solo desde el asa.
       // Al editar no hay asa y las teclas del formulario no deben levantarla.
-      {...(isEditing ? {} : listeners)}
+      {...(draft ? {} : listeners)}
       data-testid={`card-${card.id}`}
     >
-      {isEditing ? (
+      {draft ? (
         <form
           onSubmit={(event) => void handleUpdate(event)}
           className="space-y-3"
           onPointerDown={(event) => event.stopPropagation()}
         >
           <input
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
+            value={draft.title}
+            onChange={(event) => setDraft({ ...draft, title: event.target.value })}
             aria-label={`Título de ${card.title}`}
             maxLength={MAX_CARD_TITLE_LENGTH}
             className="w-full rounded-lg border border-[var(--stroke)] px-2 py-1.5 text-xs text-[var(--navy-dark)] outline-none focus:border-[var(--primary-blue)]"
             {...requiredField}
           />
           <textarea
-            value={details}
-            onChange={(event) => setDetails(event.target.value)}
+            value={draft.details}
+            onChange={(event) =>
+              setDraft({ ...draft, details: event.target.value })
+            }
             aria-label={`Detalles de ${card.title}`}
             maxLength={MAX_CARD_DETAILS_LENGTH}
             rows={3}
             className="w-full resize-none rounded-lg border border-[var(--stroke)] px-2 py-1.5 text-xs text-[var(--gray-text)] outline-none focus:border-[var(--primary-blue)]"
+          />
+          <CardMetaFields
+            labelSuffix={`de ${card.title}`}
+            value={draft}
+            members={members}
+            onChange={setDraft}
           />
           <div className="flex gap-2">
             <button
@@ -93,11 +142,7 @@ export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setTitle(card.title);
-                setDetails(card.details);
-                setIsEditing(false);
-              }}
+              onClick={() => setDraft(null)}
               aria-label="Cancelar"
               title="Cancelar"
               className="rounded-full border border-[var(--stroke)] p-1.5 text-[var(--gray-text)] transition hover:text-[var(--navy-dark)]"
@@ -116,6 +161,7 @@ export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
               {card.details}
             </p>
           )}
+          <CardBadges card={card} isDone={isDone} members={members} />
           <div className="mt-2 -mb-1 flex items-center justify-between">
             <button
               ref={setActivatorNodeRef}
@@ -130,10 +176,27 @@ export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
             <div className="-mr-1.5 flex min-w-0 items-center">
               <button
                 type="button"
+                onClick={() => onOpenCard(card.id)}
+                onPointerDown={(event) => event.stopPropagation()}
+                className="button-icon flex items-center gap-1 text-xs font-semibold"
+                aria-label={`Subtareas y comentarios de ${card.title} (${card.comment_count})`}
+                title="Subtareas y comentarios"
+              >
+                <CommentIcon />
+                {card.comment_count > 0 && card.comment_count}
+              </button>
+              <button
+                type="button"
                 onClick={() => {
-                  setTitle(card.title);
-                  setDetails(card.details);
-                  setIsEditing(true);
+                  setOriginal(card);
+                  setDraft({
+                    title: card.title,
+                    details: card.details,
+                    priority: card.priority,
+                    due_date: card.due_date,
+                    assignee_id: card.assignee_id,
+                    labels: card.labels,
+                  });
                 }}
                 onPointerDown={(event) => event.stopPropagation()}
                 className="rounded-md p-1.5 text-[var(--gray-text)] transition hover:bg-[var(--surface)] hover:text-[var(--primary-blue)] focus-visible:outline-2 focus-visible:outline-[var(--primary-blue)]"

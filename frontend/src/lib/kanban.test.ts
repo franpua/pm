@@ -1,4 +1,15 @@
-import { computeDropPosition, type Column, type DropContext } from "@/lib/kanban";
+import {
+  computeDropPosition,
+  isOverdue,
+  matchesFilters,
+  noFilters,
+  parseLabels,
+  todayIso,
+  type Card,
+  type CardFilters,
+  type Column,
+  type DropContext,
+} from "@/lib/kanban";
 
 describe("computeDropPosition", () => {
   const columns: Column[] = [
@@ -68,5 +79,49 @@ describe("computeDropPosition", () => {
     expect(computeDropPosition(columns, "card-2", "card-1", pointerAt(180))).toBeNull();
     expect(computeDropPosition(columns, "card-3", "col-a", pointerAt(120))).toBeNull();
     expect(computeDropPosition(columns, "missing", "card-1", pointerAt(120))).toBeNull();
+  });
+});
+
+describe("fechas y filtros", () => {
+  const card: Card = {
+    id: "card-1",
+    title: "Diseño de Página",
+    details: "Revisar los textos",
+    priority: "high",
+    due_date: "2026-03-10",
+    assignee_id: null,
+    labels: ["diseño", "web"],
+    comment_count: 0,
+    subtasks: [],
+  };
+
+  it("usa la fecha local en formato ISO", () => {
+    expect(todayIso(new Date(2026, 0, 5, 23, 59))).toBe("2026-01-05");
+  });
+
+  it("una tarjeta vence al día siguiente de su fecha y nunca si está terminada", () => {
+    expect(isOverdue(card, false, "2026-03-10")).toBe(false);
+    expect(isOverdue(card, false, "2026-03-11")).toBe(true);
+    expect(isOverdue(card, true, "2026-03-11")).toBe(false);
+    expect(isOverdue({ ...card, due_date: null }, false, "2026-03-11")).toBe(false);
+  });
+
+  it("combina todos los filtros", () => {
+    const matches = (filters: Partial<CardFilters>) =>
+      matchesFilters(card, { ...noFilters, ...filters }, false, "2026-03-11");
+    expect(matches({})).toBe(true);
+    expect(matches({ text: " pagina " })).toBe(true);
+    expect(matches({ text: "textos" })).toBe(true);
+    expect(matches({ text: "otra" })).toBe(false);
+    expect(matches({ priority: "high", onlyOverdue: true })).toBe(true);
+    expect(matches({ text: "pagina", priority: "low" })).toBe(false);
+    expect(matches({ text: "web" })).toBe(true);
+    expect(matches({ label: "web", priority: "high" })).toBe(true);
+    expect(matches({ label: "we" })).toBe(false);
+  });
+
+  it("interpreta las etiquetas escritas igual que el servidor", () => {
+    expect(parseLabels(" Web, API,, web , ")).toEqual(["api", "web"]);
+    expect(parseLabels("  ")).toEqual([]);
   });
 });

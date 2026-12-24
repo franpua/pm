@@ -49,3 +49,12 @@ def session_user_id(sessions: Sessions, session_id: str | None) -> str | None:
 def end_session(sessions: Sessions, session_id: str | None) -> None:
     if session_id is not None:
         sessions.pop(session_id, None)
+
+
+def end_user_sessions(
+    sessions: Sessions, user_id: str, keep_session_id: str | None = None
+) -> None:
+    """Cierra las sesiones de un usuario, salvo la indicada."""
+    for session_id, (session_user, _) in list(sessions.items()):
+        if session_user == user_id and session_id != keep_session_id:
+            sessions.pop(session_id, None)

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import clsx from "clsx";
 import {
   DndContext,
   DragOverlay,
@@ -19,14 +20,41 @@ import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { KanbanColumn } from "@/components/KanbanColumn";
 import { KanbanCardPreview } from "@/components/KanbanCardPreview";
 import { ChatPanel } from "@/components/ChatPanel";
-import { DeleteCardDialog } from "@/components/DeleteCardDialog";
-import { DemoLogin } from "@/components/DemoLogin";
-import { LogoutIcon } from "@/components/Icons";
-import { ApiError, api } from "@/lib/api";
-import type { ChatMessage } from "@/lib/api";
-import { computeDropPosition, type BoardData } from "@/lib/kanban";
+import { ActivityDialog } from "@/components/ActivityDialog";
+import { CardDialog } from "@/components/CardDialog";
+import { BoardToolbar } from "@/components/BoardToolbar";
+import { ColumnsDialog } from "@/components/ColumnsDialog";
+import { MembersDialog } from "@/components/MembersDialog";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ApiError, api, type ChatMessage } from "@/lib/api";
+import { getErrorMessage } from "@/lib/errors";
+import {
+  UNASSIGNED,
+  boardLabels,
+  computeDropPosition,
+  matchesFilters,
+  noFilters,
+  type BoardData,
+} from "@/lib/kanban";
+import type { Save } from "@/lib/useMutations";
 
-type SessionState = "checking" | "signed-out" | "signed-in" | "error";
+type KanbanBoardProps = {
+  boardId: string;
+  // Tarjeta cuyo diálogo se abre al cargar; null si ninguna.
+  initialCardId: string | null;
+  messages: ChatMessage[];
+  isPending: boolean;
+  errorMessage: string;
+  save: Save;
+  currentUserId: string;
+  queueRead: <T>(operation: () => Promise<T>) => Promise<T>;
+  // Devuelve el tablero con los cambios que haya hecho el asistente.
+  onChat: (message: string) => Promise<BoardData>;
+  onSessionExpired: () => void;
+};
+
+// Cada cuánto se piden los cambios de otras personas en un tablero compartido.
+export const REFRESH_INTERVAL = 10_000;
 
 // Con teclado no hay coordenadas de puntero; se usa la tarjeta más cercana.
 const collisionDetection: CollisionDetection = (args) =>
@@ -37,24 +65,31 @@ const screenReaderInstructions = {
     "Pulsa espacio o intro para levantar la tarjeta, usa las flechas para moverla y vuelve a pulsar espacio o intro para soltarla. Escape cancela.",
 };
 
-const getErrorMessage = (error: unknown) =>
-  error instanceof Error
-    ? error.message
-    : "No se pudo completar la operación. Inténtalo de nuevo.";
-
-export const KanbanBoard = () => {
+// Se monta uno por tablero (key): al cambiar de tablero empieza de cero.
+export const KanbanBoard = ({
+  boardId,
+  initialCardId,
+  messages,
+  isPending,
+  errorMessage,
+  save,
+  currentUserId,
+  queueRead,
+  onChat,
+  onSessionExpired,
+}: KanbanBoardProps) => {
   const [board, setBoard] = useState<BoardData | null>(null);
-  const [username, setUsername] = useState("");
-  const [sessionState, setSessionState] = useState<SessionState>("checking");
+  const [loadError, setLoadError] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
+  const [chosenFilters, setFilters] = useState(noFilters);
+  const [isEditingColumns, setIsEditingColumns] = useState(false);
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const [cardIdToDelete, setCardIdToDelete] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState("");
-  const [authNotice, setAuthNotice] = useState("");
-  const [pendingMutations, setPendingMutations] = useState(0);
-  const [isChatPending, setIsChatPending] = useState(false);
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
-  const [retryCount, setRetryCount] = useState(0);
-  const mutationQueue = useRef<Promise<void>>(Promise.resolve());
+  const [isEditingMembers, setIsEditingMembers] = useState(false);
+  const [isShowingActivity, setIsShowingActivity] = useState(false);
+  const [openCardId, setOpenCardId] = useState(initialCardId);
+  const isDraggingRef = useRef(false);
+  const sessionExpiredRef = useRef(onSessionExpired);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -66,45 +101,155 @@ export const KanbanBoard = () => {
   );
 
   useEffect(() => {
+    sessionExpiredRef.current = onSessionExpired;
+  }, [onSessionExpired]);
+
+  useEffect(() => {
     let cancelled = false;
 
-    const loadSession = async () => {
-      try {
-        const user = await api.currentUser();
-        const loadedBoard = await api.getBoard();
-        if (cancelled) {
-          return;
+    queueRead(() => api.getBoard(boardId))
+      .then((loaded) => {
+        if (!cancelled) {
+          setBoard(loaded);
         }
-        setUsername(user.username);
-        setBoard(loadedBoard);
-        setSessionState("signed-in");
-      } catch (error) {
+      })
+      .catch((error: unknown) => {
         if (cancelled) {
           return;
         }
         if (error instanceof ApiError && error.status === 401) {
-          setBoard(null);
-          setUsername("");
-          setSessionState("signed-out");
+          sessionExpiredRef.current();
           return;
         }
-        setErrorMessage(getErrorMessage(error));
-        setSessionState("error");
-      }
-    };
-
-    void loadSession();
+        setLoadError(getErrorMessage(error));
+      });
     return () => {
       cancelled = true;
     };
-  }, [retryCount]);
+  }, [boardId, queueRead, retryCount]);
 
-  const cardsById = useMemo(() => board?.cards ?? {}, [board?.cards]);
+  const isShared = board !== null && board.members.length > 1;
+  useEffect(() => {
+    if (!isShared) {
+      return;
+    }
+    let cancelled = false;
+    let isRefreshing = false;
+
+    const refresh = async () => {
+      if (document.hidden || isRefreshing) {
+        return;
+      }
+      isRefreshing = true;
+      try {
+        const updated = await queueRead(() => api.getBoard(boardId));
+        // Cambiar las tarjetas en pleno arrastre movería el destino.
+        if (!cancelled && !isDraggingRef.current) {
+          setBoard(updated);
+        }
+      } catch (error) {
+        if (cancelled || !(error instanceof ApiError)) {
+          return;
+        }
+        if (error.status === 401) {
+          sessionExpiredRef.current();
+        } else if (error.status === 404) {
+          // Se ha eliminado el tablero o retirado el acceso.
+          setLoadError(error.message);
+          setBoard(null);
+        }
+      } finally {
+        isRefreshing = false;
+      }
+    };
+
+    const timer = setInterval(() => void refresh(), REFRESH_INTERVAL);
+    const handleVisibility = () => void refresh();
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [boardId, isShared, queueRead]);
+
+  // Lecturas de los diálogos; el tablero gestiona la sesión caducada.
+  const readForDialog = useCallback(
+    async <T,>(operation: () => Promise<T>): Promise<T> => {
+      try {
+        return await queueRead(operation);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+          sessionExpiredRef.current();
+        }
+        throw error;
+      }
+    },
+    [queueRead]
+  );
+
+  if (!board) {
+    return loadError ? (
+      <div className="panel flex flex-col items-center gap-4">
+        <p role="alert" className="text-sm font-medium text-red-700">
+          No se pudo cargar el tablero: {loadError}
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            setLoadError("");
+            setRetryCount((count) => count + 1);
+          }}
+          className="button-primary"
+        >
+          Reintentar
+        </button>
+      </div>
+    ) : (
+      <p role="status" className="p-4 text-sm text-[var(--gray-text)]">
+        Cargando el tablero...
+      </p>
+    );
+  }
+
+  const cardsById = board.cards;
   const activeCard = activeCardId ? cardsById[activeCardId] : null;
   const cardToDelete = cardIdToDelete ? cardsById[cardIdToDelete] : null;
+  const openCard = openCardId ? cardsById[openCardId] : null;
+  const doneColumn = board.columns[board.columns.length - 1];
+  // Sin esa persona en el tablero, el selector no mostraría el filtro que se aplica.
+  const canFilterByAssignee =
+    board.members.length > 1 &&
+    (chosenFilters.assignee === UNASSIGNED ||
+      board.members.some(({ id }) => id === chosenFilters.assignee));
+  const filters = canFilterByAssignee
+    ? chosenFilters
+    : { ...chosenFilters, assignee: "" };
+  const isFiltering =
+    filters.text.trim() !== "" ||
+    filters.priority !== "" ||
+    filters.label !== "" ||
+    filters.assignee !== "" ||
+    filters.onlyOverdue;
+  // Los movimientos se calculan sobre las columnas completas, también con filtros.
+  const visibleCards = new Map(
+    board.columns.map((column) => [
+      column.id,
+      column.cardIds
+        .map((cardId) => cardsById[cardId])
+        .filter((card) => matchesFilters(card, filters, column === doneColumn)),
+    ])
+  );
+  const visibleCount = [...visibleCards.values()].reduce(
+    (total, cards) => total + cards.length,
+    0
+  );
+
+  const saveBoard = (operation: () => Promise<BoardData>) =>
+    save(operation, setBoard);
 
   const describeTarget = (id: string) => {
-    const column = board?.columns.find(
+    const column = board.columns.find(
       (candidate) => candidate.id === id || candidate.cardIds.includes(id)
     );
     if (!column) {
@@ -125,75 +270,16 @@ export const KanbanBoard = () => {
       `Movimiento de ${cardTitle(active.id)} cancelado.`,
   };
 
-  const handleLogin = async (user: string, password: string) => {
-    const session = await api.login(user, password);
-    const loadedBoard = await api.getBoard();
-    setUsername(session.username);
-    setBoard(loadedBoard);
-    setErrorMessage("");
-    setAuthNotice("");
-    setSessionState("signed-in");
-    // En pantallas bajas el formulario se desplaza; el tablero empieza arriba.
-    document.documentElement.scrollTop = 0;
-  };
-
-  const runMutation = async (
-    operation: () => Promise<BoardData>
-  ): Promise<boolean> => {
-    setErrorMessage("");
-    setPendingMutations((count) => count + 1);
-    const result = mutationQueue.current.then(operation);
-    mutationQueue.current = result.then(
-      () => undefined,
-      () => undefined
-    );
-
-    try {
-      setBoard(await result);
-      return true;
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        setBoard(null);
-        setUsername("");
-        setSessionState("signed-out");
-        setAuthNotice("La sesión ha expirado. Inicia sesión de nuevo.");
-        setErrorMessage("");
-        return false;
-      }
-      setErrorMessage(getErrorMessage(error));
-      return false;
-    } finally {
-      setPendingMutations((count) => count - 1);
-    }
-  };
-
-  const handleLogout = async () => {
-    setErrorMessage("");
-    setIsLoggingOut(true);
-    try {
-      // Los cambios en cola se guardan antes de cerrar la sesión; si no, se
-      // ejecutarían sin sesión y mostrarían un falso aviso de caducidad.
-      await mutationQueue.current;
-      await api.logout();
-      setBoard(null);
-      setUsername("");
-      setAuthNotice("");
-      setSessionState("signed-out");
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error));
-    } finally {
-      setIsLoggingOut(false);
-    }
-  };
-
   const handleDragStart = (event: DragStartEvent) => {
+    isDraggingRef.current = true;
     setActiveCardId(String(event.active.id));
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
+    isDraggingRef.current = false;
     setActiveCardId(null);
-    if (!over || !board) {
+    if (!over) {
       return;
     }
 
@@ -217,146 +303,29 @@ export const KanbanBoard = () => {
       return;
     }
 
-    void runMutation(() =>
-      api.moveCard(activeId, target.columnId, target.position)
+    void saveBoard(() =>
+      api.moveCard(boardId, activeId, target.columnId, target.position)
     );
   };
 
-  const handleRenameColumn = (columnId: string, title: string) => {
-    if (!title.trim()) {
-      setErrorMessage("El nombre de la columna no puede estar vacío.");
-      return Promise.resolve(false);
-    }
-    return runMutation(() => api.renameColumn(columnId, title.trim()));
+  const handleChat = async (message: string) => {
+    setBoard(await onChat(message));
   };
-
-  const handleAddCard = (columnId: string, title: string, details: string) =>
-    runMutation(() => api.createCard(columnId, title, details));
-
-  const handleUpdateCard = (
-    cardId: string,
-    title: string,
-    details: string
-  ) => {
-    if (!title.trim()) {
-      setErrorMessage("El título de la tarjeta no puede estar vacío.");
-      return Promise.resolve(false);
-    }
-    return runMutation(() =>
-      api.updateCard(cardId, title.trim(), details.trim())
-    );
-  };
-
-  const handleChat = async (message: string, history: ChatMessage[]) => {
-    setErrorMessage("");
-    setPendingMutations((count) => count + 1);
-    setIsChatPending(true);
-    const result = mutationQueue.current.then(async () => {
-      const response = await api.chat(message, history);
-      setBoard(response.board);
-      return response.reply;
-    });
-    mutationQueue.current = result.then(
-      () => undefined,
-      () => undefined
-    );
-
-    try {
-      return await result;
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        setBoard(null);
-        setUsername("");
-        setSessionState("signed-out");
-        setAuthNotice("La sesión ha expirado. Inicia sesión de nuevo.");
-        throw new Error("La sesión ha expirado. Inicia sesión de nuevo.");
-      }
-      throw error;
-    } finally {
-      setPendingMutations((count) => count - 1);
-      setIsChatPending(false);
-    }
-  };
-
-  if (sessionState === "checking") {
-    return (
-      <main className="flex min-h-dvh items-center justify-center px-6">
-        <p role="status" className="text-sm font-medium text-[var(--gray-text)]">
-          Comprobando la sesión...
-        </p>
-      </main>
-    );
-  }
-
-  if (sessionState === "error") {
-    return (
-      <main className="flex min-h-dvh flex-col items-center justify-center gap-4 px-6">
-        <p role="alert" className="text-sm font-medium text-red-700">
-          No se pudo cargar la sesión: {errorMessage}
-        </p>
-        <button
-          type="button"
-          onClick={() => {
-            setErrorMessage("");
-            setSessionState("checking");
-            setRetryCount((count) => count + 1);
-          }}
-          className="rounded-full bg-[var(--secondary-purple)] px-5 py-3 text-sm font-semibold text-white"
-        >
-          Reintentar
-        </button>
-      </main>
-    );
-  }
-
-  if (sessionState === "signed-out" || !board) {
-    return <DemoLogin onLogin={handleLogin} notice={authNotice} />;
-  }
 
   return (
-    <main className="flex min-h-dvh flex-col gap-3 p-3 lg:px-4">
-      <header className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-[var(--stroke)] bg-white px-4 py-2">
-        <h1 className="font-display text-xl font-semibold text-[var(--navy-dark)]">
-          Tablero Kanban
-        </h1>
-        {/* En la cabecera, el aviso no desplaza el tablero al aparecer. */}
-        <div className="order-last w-full text-xs text-[var(--gray-text)] empty:hidden md:order-none md:w-auto md:flex-1">
-          {pendingMutations > 0 && (
-            <p role="status">
-              {isChatPending
-                ? "Esperando la respuesta del asistente; podrás mover tarjetas cuando termine."
-                : isLoggingOut
-                  ? "Guardando cambios antes de cerrar la sesión..."
-                  : "Guardando cambios..."}
-            </p>
-          )}
-        </div>
-        <p className="ml-auto text-sm text-[var(--gray-text)]">
-          <span className="sr-only">Sesión iniciada como </span>
-          <span className="font-semibold text-[var(--navy-dark)]">
-            {username}
-          </span>
-        </p>
-        <button
-          type="button"
-          onClick={() => void handleLogout()}
-          disabled={isLoggingOut}
-          title="Cerrar sesión"
-          className="relative flex items-center gap-2 rounded-full border border-[var(--stroke)] px-3 py-1.5 text-sm font-semibold text-[var(--gray-text)] transition hover:border-[var(--primary-blue)] hover:text-[var(--navy-dark)] disabled:cursor-wait disabled:opacity-60"
-        >
-          <LogoutIcon />
-          <span className="max-sm:sr-only">
-            {isLoggingOut ? "Cerrando sesión..." : "Cerrar sesión"}
-          </span>
-        </button>
-      </header>
-
-      {errorMessage && (
-        <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
-          No se pudo guardar el cambio: {errorMessage}
-        </p>
-      )}
-
+    <>
+      <BoardToolbar
+        filters={filters}
+        isFiltering={isFiltering}
+        visibleCount={visibleCount}
+        totalCount={Object.keys(cardsById).length}
+        onChange={setFilters}
+        members={board.members}
+        labels={boardLabels(board)}
+        onShowActivity={() => setIsShowingActivity(true)}
+        onEditMembers={() => setIsEditingMembers(true)}
+        onEditColumns={() => setIsEditingColumns(true)}
+      />
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3 xl:grid-cols-[minmax(0,1fr)_280px] 2xl:grid-cols-[minmax(0,1fr)_340px]">
         <DndContext
           sensors={sensors}
@@ -364,40 +333,139 @@ export const KanbanBoard = () => {
           accessibility={{ announcements, screenReaderInstructions }}
           onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
-          onDragCancel={() => setActiveCardId(null)}
+          onDragCancel={() => {
+            isDraggingRef.current = false;
+            setActiveCardId(null);
+          }}
         >
-          <section className="relative grid gap-3 sm:grid-cols-[repeat(5,minmax(220px,1fr))] sm:overflow-x-auto sm:p-0.5 lg:grid-cols-5 lg:overflow-visible lg:p-0">
+          {/* Hasta cinco columnas caben sin desplazamiento desde 1024 px. */}
+          <section
+            style={{ "--columns": board.columns.length } as CSSProperties}
+            className={clsx(
+              "relative grid gap-3 sm:grid-cols-[repeat(var(--columns),minmax(220px,1fr))] sm:overflow-x-auto sm:p-0.5",
+              board.columns.length <= 5 &&
+                "lg:grid-cols-[repeat(var(--columns),minmax(0,1fr))] lg:overflow-visible lg:p-0"
+            )}
+          >
             {board.columns.map((column) => (
               <KanbanColumn
                 key={column.id}
                 column={column}
-                cards={column.cardIds.map((cardId) => board.cards[cardId])}
-                dragDisabled={pendingMutations > 0}
-                onRename={handleRenameColumn}
-                onAddCard={handleAddCard}
+                cards={visibleCards.get(column.id)!}
+                isDone={column === doneColumn}
+                members={board.members}
+                isFiltering={isFiltering}
+                dragDisabled={isPending}
+                onRename={(columnId, title) =>
+                  saveBoard(() => api.renameColumn(boardId, columnId, title))
+                }
+                onAddCard={(columnId, card) =>
+                  saveBoard(() => api.createCard(boardId, columnId, card))
+                }
                 onDeleteCard={setCardIdToDelete}
-                onUpdateCard={handleUpdateCard}
+                onOpenCard={setOpenCardId}
+                onUpdateCard={(cardId, card) =>
+                  saveBoard(() => api.updateCard(boardId, cardId, card))
+                }
               />
             ))}
           </section>
           <DragOverlay>
-            {activeCard ? <KanbanCardPreview card={activeCard} /> : null}
+            {activeCard ? (
+              <KanbanCardPreview
+                card={activeCard}
+                members={board.members}
+                isDone={doneColumn.cardIds.includes(activeCard.id)}
+              />
+            ) : null}
           </DragOverlay>
         </DndContext>
         <div className="xl:sticky xl:top-3">
-          <ChatPanel onSend={handleChat} />
+          <ChatPanel messages={messages} onSend={handleChat} />
         </div>
       </div>
 
+      {isShowingActivity && (
+        <ActivityDialog
+          board={board}
+          read={readForDialog}
+          onClose={() => setIsShowingActivity(false)}
+        />
+      )}
+      {openCard && (
+        <CardDialog
+          board={board}
+          card={openCard}
+          currentUserId={currentUserId}
+          isPending={isPending}
+          errorMessage={errorMessage}
+          read={readForDialog}
+          onAddSubtask={(title) =>
+            saveBoard(() => api.addSubtask(boardId, openCard.id, title))
+          }
+          onToggleSubtask={(subtaskId, done) =>
+            void saveBoard(() =>
+              api.setSubtaskDone(boardId, openCard.id, subtaskId, done)
+            )
+          }
+          onDeleteSubtask={(subtaskId) =>
+            void saveBoard(() =>
+              api.deleteSubtask(boardId, openCard.id, subtaskId)
+            )
+          }
+          onAddComment={(body) =>
+            saveBoard(() => api.addComment(boardId, openCard.id, body))
+          }
+          onDeleteComment={(commentId) =>
+            void saveBoard(() =>
+              api.deleteComment(boardId, openCard.id, commentId)
+            )
+          }
+          onClose={() => setOpenCardId(null)}
+        />
+      )}
+      {isEditingMembers && (
+        <MembersDialog
+          members={board.members}
+          ownerId={board.owner_id}
+          canManage={board.owner_id === currentUserId}
+          isPending={isPending}
+          errorMessage={errorMessage}
+          onAdd={(username) => saveBoard(() => api.addMember(boardId, username))}
+          onRemove={(userId) =>
+            void saveBoard(async () => {
+              await api.removeMember(boardId, userId);
+              return api.getBoard(boardId);
+            })
+          }
+          onClose={() => setIsEditingMembers(false)}
+        />
+      )}
+      {isEditingColumns && (
+        <ColumnsDialog
+          columns={board.columns}
+          isPending={isPending}
+          errorMessage={errorMessage}
+          onAdd={(title) => saveBoard(() => api.createColumn(boardId, title))}
+          onMove={(columnId, position) =>
+            void saveBoard(() => api.moveColumn(boardId, columnId, position))
+          }
+          onDelete={(columnId) =>
+            void saveBoard(() => api.deleteColumn(boardId, columnId))
+          }
+          onClose={() => setIsEditingColumns(false)}
+        />
+      )}
       {cardToDelete && (
-        <DeleteCardDialog
-          cardTitle={cardToDelete.title}
+        <ConfirmDialog
+          title="Eliminar tarjeta"
+          description={`Se eliminará "${cardToDelete.title}". Esta acción no se puede deshacer.`}
           onConfirm={() =>
-            void runMutation(() => api.deleteCard(cardToDelete.id))
+            void saveBoard(() => api.deleteCard(boardId, cardToDelete.id))
           }
           onClose={() => setCardIdToDelete(null)}
         />
       )}
-    </main>
+    </>
   );
 };

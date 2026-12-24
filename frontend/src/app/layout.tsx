@@ -13,8 +13,8 @@ const bodyFont = Manrope({
 });
 
 export const metadata: Metadata = {
-  title: "Tablero Kanban",
-  description: "Organiza las tareas de tu proyecto en un tablero Kanban.",
+  title: "Gestor de proyectos",
+  description: "Organiza las tareas de tus proyectos en tableros Kanban.",
 };
 
 export default function RootLayout({

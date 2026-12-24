@@ -7,7 +7,8 @@
       "columns": [
         { "name": "id", "type": "TEXT", "primary_key": true },
         { "name": "username", "type": "TEXT", "not_null": true, "unique": true },
-        { "name": "password_hash", "type": "TEXT", "not_null": true }
+        { "name": "password_hash", "type": "TEXT", "not_null": true },
+        { "name": "is_admin", "type": "INTEGER", "not_null": true, "default": 0, "check": "is_admin IN (0, 1)" }
       ]
     },
     {
@@ -18,10 +19,28 @@
           "name": "user_id",
           "type": "TEXT",
           "not_null": true,
-          "unique": true,
+          "references": { "table": "users", "column": "id", "on_delete": "CASCADE" }
+        },
+        { "name": "name", "type": "TEXT", "not_null": true }
+      ]
+    },
+    {
+      "name": "board_members",
+      "columns": [
+        {
+          "name": "board_id",
+          "type": "TEXT",
+          "not_null": true,
+          "references": { "table": "boards", "column": "id", "on_delete": "CASCADE" }
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "not_null": true,
           "references": { "table": "users", "column": "id", "on_delete": "CASCADE" }
         }
-      ]
+      ],
+      "primary_key": ["board_id", "user_id"]
     },
     {
       "name": "columns",
@@ -50,19 +69,93 @@
         },
         { "name": "title", "type": "TEXT", "not_null": true },
         { "name": "details", "type": "TEXT", "not_null": true, "default": "" },
-        { "name": "position", "type": "INTEGER", "not_null": true, "check": "position >= 0" }
+        { "name": "position", "type": "INTEGER", "not_null": true, "check": "position >= 0" },
+        { "name": "priority", "type": "TEXT", "not_null": true, "default": "medium", "check": "priority IN ('low', 'medium', 'high')" },
+        { "name": "due_date", "type": "TEXT" },
+        {
+          "name": "assignee_id",
+          "type": "TEXT",
+          "references": { "table": "users", "column": "id", "on_delete": "SET NULL" }
+        }
       ],
       "unique": [["column_id", "position"]]
+    },
+    {
+      "name": "card_labels",
+      "columns": [
+        {
+          "name": "card_id",
+          "type": "TEXT",
+          "not_null": true,
+          "references": { "table": "cards", "column": "id", "on_delete": "CASCADE" }
+        },
+        { "name": "label", "type": "TEXT", "not_null": true }
+      ],
+      "primary_key": ["card_id", "label"]
+    },
+    {
+      "name": "comments",
+      "columns": [
+        { "name": "id", "type": "TEXT", "primary_key": true },
+        {
+          "name": "card_id",
+          "type": "TEXT",
+          "not_null": true,
+          "references": { "table": "cards", "column": "id", "on_delete": "CASCADE" }
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "references": { "table": "users", "column": "id", "on_delete": "SET NULL" }
+        },
+        { "name": "body", "type": "TEXT", "not_null": true },
+        { "name": "created_at", "type": "TEXT", "not_null": true, "default": "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')" }
+      ]
+    },
+    {
+      "name": "subtasks",
+      "columns": [
+        { "name": "id", "type": "TEXT", "primary_key": true },
+        {
+          "name": "card_id",
+          "type": "TEXT",
+          "not_null": true,
+          "references": { "table": "cards", "column": "id", "on_delete": "CASCADE" }
+        },
+        { "name": "title", "type": "TEXT", "not_null": true },
+        { "name": "done", "type": "INTEGER", "not_null": true, "default": 0, "check": "done IN (0, 1)" }
+      ]
+    },
+    {
+      "name": "activity",
+      "columns": [
+        { "name": "id", "type": "INTEGER", "primary_key": true },
+        {
+          "name": "board_id",
+          "type": "TEXT",
+          "not_null": true,
+          "references": { "table": "boards", "column": "id", "on_delete": "CASCADE" }
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "references": { "table": "users", "column": "id", "on_delete": "SET NULL" }
+        },
+        { "name": "description", "type": "TEXT", "not_null": true },
+        { "name": "created_at", "type": "TEXT", "not_null": true, "default": "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')" }
+      ]
     }
   ],
   "initial_data": {
     "user": {
       "id": "demo-user",
       "username": "usuario",
+      "is_admin": true,
       "password_storage": "password_hash"
     },
     "board": {
       "id": "board-demo",
+      "name": "Tablero Kanban",
       "user_id": "demo-user",
       "column_count": 5
     },

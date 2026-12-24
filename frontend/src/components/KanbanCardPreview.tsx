@@ -1,11 +1,14 @@
-import { DeleteIcon, EditIcon, GripIcon } from "@/components/Icons";
-import type { Card } from "@/lib/kanban";
+import { CardBadges } from "@/components/CardBadges";
+import { CommentIcon, DeleteIcon, EditIcon, GripIcon } from "@/components/Icons";
+import type { Card, Member } from "@/lib/kanban";
 
 type KanbanCardPreviewProps = {
   card: Card;
+  isDone: boolean;
+  members: Member[];
 };
 
-export const KanbanCardPreview = ({ card }: KanbanCardPreviewProps) => (
+export const KanbanCardPreview = ({ card, isDone, members }: KanbanCardPreviewProps) => (
   <article className="rounded-xl border border-[var(--stroke)] bg-white p-3 shadow-[0_18px_32px_rgba(3,33,71,0.16)]">
     <h4 className="font-display text-sm leading-5 font-semibold break-words text-[var(--navy-dark)]">
       {card.title}
@@ -15,6 +18,7 @@ export const KanbanCardPreview = ({ card }: KanbanCardPreviewProps) => (
         {card.details}
       </p>
     )}
+    <CardBadges card={card} isDone={isDone} members={members} />
     {/* Pie solo visual para que la vista previa mida lo mismo que la tarjeta. */}
     <div
       aria-hidden="true"
@@ -22,6 +26,7 @@ export const KanbanCardPreview = ({ card }: KanbanCardPreviewProps) => (
     >
       <GripIcon />
       <span className="flex gap-3">
+        <CommentIcon />
         <EditIcon />
         <DeleteIcon />
       </span>

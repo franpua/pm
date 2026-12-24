@@ -21,9 +21,7 @@ def test_ai_check_sends_arithmetic_prompt_and_returns_answer(
         assert str(request.url) == openrouter.OPENROUTER_API_URL
         assert request.headers["Authorization"] == "Bearer test-secret"
         request_payload.update(json.loads(request.content))
-        return httpx.Response(
-            200, json={"choices": [{"message": {"content": "4"}}]}
-        )
+        return httpx.Response(200, json={"choices": [{"message": {"content": "4"}}]})
 
     mock_openrouter(monkeypatch, handler)
     login(client)
@@ -98,7 +96,4 @@ def test_ai_check_rejects_invalid_provider_response(
     response = client.post("/api/ai/check")
 
     assert response.status_code == 502
-    assert response.json() == {
-        "detail": "OpenRouter devolvió una respuesta no válida."
-    }
-
+    assert response.json() == {"detail": "OpenRouter devolvió una respuesta no válida."}
