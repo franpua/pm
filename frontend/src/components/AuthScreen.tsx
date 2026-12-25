@@ -147,6 +147,9 @@ export const AuthScreen = ({ onLogin, onRegister, notice }: AuthScreenProps) => 
           </button>
         </form>
 
+        <p className="mt-6 border-t border-[var(--stroke)] pt-5 text-center text-sm text-[var(--gray-text)]">
+          {isRegistering ? "¿Ya tienes cuenta?" : "¿No tienes cuenta?"}
+        </p>
         <button
           type="button"
           onClick={() => {
@@ -155,9 +158,9 @@ export const AuthScreen = ({ onLogin, onRegister, notice }: AuthScreenProps) => 
             setRepeated("");
             setError("");
           }}
-          className="mt-5 w-full text-center text-sm font-semibold text-[var(--secondary-purple)] underline-offset-4 hover:underline"
+          className="mt-3 w-full rounded-full border border-[var(--secondary-purple)] px-4 py-3 text-sm font-semibold text-[var(--secondary-purple)] transition hover:bg-[var(--secondary-purple)]/10"
         >
-          {isRegistering ? "Ya tengo una cuenta" : "Crear una cuenta"}
+          {isRegistering ? "Iniciar sesión" : "Crear una cuenta"}
         </button>
       </section>
     </main>

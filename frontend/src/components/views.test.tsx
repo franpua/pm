@@ -118,7 +118,7 @@ describe("registro", () => {
     await userEvent.click(screen.getByRole("button", { name: "Registrarme" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Ya existe un usuario");
 
-    await userEvent.click(screen.getByRole("button", { name: "Ya tengo una cuenta" }));
+    await userEvent.click(screen.getByRole("button", { name: "Iniciar sesión" }));
     expect(screen.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Contraseña")).toHaveValue("");
